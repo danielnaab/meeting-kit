@@ -23,14 +23,15 @@ import { calendarClient } from "../meetings/meetings.ts";
 import type { McpClient } from "../../windmill/f/meeting_kit/shared/mcp.ts";
 import { claudeModelRunner, fallbackFromEnv, type ModelRunner } from "./claude.ts";
 import { parseArgs, type RunOptions } from "./cli.ts";
-import { type AgentRegistry, defaultRegistry } from "./registry.ts";
+import { AGENT_DEFINITIONS, type Agents } from "./registry.ts";
 import { defaultChecks, type Notifier, runAgent } from "./runner.ts";
 
 const CODE_ROOT = resolve(import.meta.dir, "../..");
 
 export interface MainDeps {
   env: Record<string, string | undefined>;
-  registry?: AgentRegistry;
+  /** Defaults to the kit's agents (AGENT_DEFINITIONS). */
+  agents?: Agents;
   /** Defaults to the kit's checkout the runner itself runs from. */
   codeRoot?: string;
   model?: ModelRunner;
@@ -53,9 +54,9 @@ export async function main(argv: string[], deps: MainDeps): Promise<number> {
     deps.stderr((err as Error).message);
     return 2;
   }
-  const registry = deps.registry ?? defaultRegistry();
-  // An unknown or broken agent is the run's failure (below), reported in its summary like any other.
-  const agent = await registry.get(opts.agent).catch(() => undefined);
+  const agents: Agents = deps.agents ?? AGENT_DEFINITIONS;
+  // An unknown agent is the run's failure (below), reported in its summary like any other.
+  const agent = Object.hasOwn(agents, opts.agent) ? agents[opts.agent] : undefined;
   const misuse = agent && argumentError(agent, opts);
   if (misuse) {
     deps.stderr(misuse);
@@ -65,7 +66,7 @@ export async function main(argv: string[], deps: MainDeps): Promise<number> {
     notify: (s) => deps.stderr(`meeting-kit: ${s.agent} failed: ${s.error ?? "unknown error"}`),
   };
   const summary = await runAgent(opts, {
-    registry,
+    agents,
     codeRoot: deps.codeRoot ?? CODE_ROOT,
     model: deps.model ?? claudeModelRunner(),
     fallback: "fallback" in deps ? deps.fallback : fallbackFromEnv(deps.env),

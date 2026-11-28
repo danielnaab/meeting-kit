@@ -10,7 +10,6 @@ stderr, say what failed, and give the command that fixes it or tries again.
 | `meeting-kit meetings [--json] [--date YYYY-MM-DD] [--root DIR]` | List the day's meetings, by the ID `run meeting-briefing --meeting` takes |
 | `meeting-kit capture [--root DIR] [FILE]` | File a transcript (FILE, or stdin) in the vault and print its path |
 | `meeting-kit render [--root DIR] [--check]` | Write (or check) the repository's `windmill/` tree from `meeting-kit.yaml` |
-| `meeting-kit check-config [--root DIR]` | Validate `meeting-kit.yaml` |
 | `meeting-kit version` | The kit's version |
 
 ## `meeting-kit meetings`

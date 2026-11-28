@@ -117,4 +117,14 @@ test("the meeting-kit command lists capture", async () => {
     console.log = log;
   }
   expect(lines.join("\n")).toMatch(/^  capture /m);
+  expect(lines.join("\n")).not.toMatch(/check-config/);
+  const errors: string[] = [];
+  const error = console.error;
+  console.error = (l: string) => errors.push(l);
+  try {
+    expect(await cli(["check-config"])).toBe(2);
+  } finally {
+    console.error = error;
+  }
+  expect(errors.join("\n")).toMatch(/unknown command check-config/);
 });

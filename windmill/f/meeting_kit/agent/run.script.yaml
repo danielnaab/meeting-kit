@@ -15,7 +15,7 @@ schema:
       type: string
       description: Which meeting agent to run
       default: null
-      # The runner's registry (meeting-kit's src/runner/registry.ts AGENT_NAMES), written in by
+      # The kit's agent list (meeting-kit's src/config/config.ts AGENTS), written in by
       # `meeting-kit render` from a one-string placeholder list in the kit's template.
       enum: ["{{agent_enum}}"]
       originalType: enum

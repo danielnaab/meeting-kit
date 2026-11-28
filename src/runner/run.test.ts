@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentDefinition } from "../agents/types.ts";
-import { AgentRegistry } from "./registry.ts";
 import { main } from "./run.ts";
 import { calendarServer, event } from "../meetings/testkit.ts";
 import { configYaml, remoteFile, seedRemote, tempDir, writeFile } from "./testkit.ts";
@@ -35,7 +34,7 @@ test("prints a one-line JSON summary and exits 0", async () => {
   const o = io();
   const code = await main(["meeting-triage", "--remote", remote], {
     env: {},
-    registry: new AgentRegistry({ "meeting-triage": async () => idle }),
+    agents: { "meeting-triage": idle },
     model: unusedModel,
     ...o,
   });
@@ -49,7 +48,7 @@ test("a failed run notifies on stderr and exits 1", async () => {
   const o = io();
   const code = await main(["missing", "--remote", remote], {
     env: {},
-    registry: new AgentRegistry({ "meeting-triage": async () => idle }),
+    agents: { "meeting-triage": idle },
     model: unusedModel,
     ...o,
   });
@@ -65,7 +64,7 @@ test("a usage error exits 2 without a run", async () => {
   expect(o.out).toEqual([]);
 });
 
-test("the real registry fails only the agent whose module is missing", async () => {
+test("an unknown agent fails the run, naming the known ones", async () => {
   const remote = seedRemote(SEED);
   const o = io();
   const code = await main(["no-such-agent", "--remote", remote], { env: {}, model: unusedModel, ...o });
@@ -100,7 +99,7 @@ test("MEETING_KIT_TOOLS: the index and checks run from that directory, not from 
   const o = io();
   const exit = await main(["meeting-synthesis", "--remote", remote], {
     env: { MEETING_KIT_TOOLS: tools },
-    registry: new AgentRegistry({ "meeting-synthesis": async () => writer }),
+    agents: { "meeting-synthesis": writer },
     codeRoot: code,
     model,
     ...o,
@@ -116,7 +115,7 @@ test("MEETING_KIT_REMOTE is the default remote", async () => {
   const o = io();
   const code = await main(["meeting-triage"], {
     env: { MEETING_KIT_REMOTE: remote },
-    registry: new AgentRegistry({ "meeting-triage": async () => idle }),
+    agents: { "meeting-triage": idle },
     model: unusedModel,
     ...o,
   });

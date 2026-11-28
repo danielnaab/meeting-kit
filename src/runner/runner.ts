@@ -22,7 +22,7 @@ import { buildClaudeArgs, filterMcpConfig, mcpAllowedTools, type ModelRunner } f
 import type { RunOptions } from "./cli.ts";
 import { clone, commitAll, exec, type Identity, push, status } from "./git.ts";
 import { composeInstructions } from "./instructions.ts";
-import type { AgentRegistry } from "./registry.ts";
+import { agentNamed, type Agents } from "./registry.ts";
 import { checkFinishChanges, checkModelChanges } from "./scope.ts";
 
 export type RunStatus = "nothing-to-do" | "pushed" | "no-changes" | "failed" | "dry-run";
@@ -60,7 +60,7 @@ export function defaultChecks(toolsDir?: string): string[][] {
 export const MAX_PUSH_ATTEMPTS = 3;
 
 export interface RunnerDeps {
-  registry: AgentRegistry;
+  agents: Agents;
   /**
    * The kit's own checkout: agent instruction templates and schemas are read here, the same version as the agent
    * code. The repository's appendices are read from the clone.
@@ -109,7 +109,7 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
   };
 
   try {
-    const agent = await deps.registry.get(opts.agent);
+    const agent = agentNamed(deps.agents, opts.agent);
     const first = await freshClone();
     const config = readConfig(first.root);
     if (!(config.agents as string[]).includes(opts.agent)) {

@@ -5,7 +5,6 @@
  *   meeting-kit meetings [--json] [--date DATE] [--root DIR]   the meetings `run meeting-briefing --meeting` accepts
  *   meeting-kit capture [--root DIR] [FILE]      land a transcript in the vault; prints its path
  *   meeting-kit render [--root DIR] [--check]    write (or check) the repository's windmill/ tree from its config
- *   meeting-kit check-config [--root DIR]        validate the repository's meeting-kit.yaml
  *   meeting-kit version                          the kit's version (CHANGELOG.md's newest heading)
  *
  * A consuming repository gets it in its tools (pattern.nix builds nix/package.nix from tuteur's store copy of the
@@ -13,7 +12,6 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
 
 const KIT_ROOT = resolve(import.meta.dir, "..");
 
@@ -25,7 +23,6 @@ export const USAGE = `usage: meeting-kit <command> [args]
                              land a transcript (FILE, or stdin) in the vault and print its path
   render [--root DIR] [--check]
                              write the repository's windmill/ tree from meeting-kit.yaml (--check: report drift)
-  check-config [--root DIR]  validate meeting-kit.yaml
   version                    print the kit's version`;
 
 export function kitVersion(root = KIT_ROOT): string {
@@ -63,18 +60,6 @@ export async function main(argv: string[]): Promise<number> {
     case "render": {
       const { main: render } = await import("./windmill/render.ts");
       return render(rest);
-    }
-    case "check-config": {
-      const { values } = parseArgs({ args: rest, options: { root: { type: "string", default: "." } } });
-      const { loadConfig } = await import("./config/config.ts");
-      try {
-        const config = loadConfig(resolve(values.root!));
-        console.log(`meeting-kit.yaml: valid (folder f/${config.windmill.folder}, agents ${config.agents.join(", ")})`);
-        return 0;
-      } catch (err) {
-        console.error((err as Error).message);
-        return 1;
-      }
     }
     case "version":
     case "--version":

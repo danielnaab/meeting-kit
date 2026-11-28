@@ -63,7 +63,7 @@ export async function main(argv: string[], deps: MeetingsDeps): Promise<number> 
     client = calendarClient(config, deps.env);
   } catch (err) {
     deps.stderr((err as Error).message);
-    if (!(err instanceof CalendarSetupError)) deps.stderr(`check it with: meeting-kit check-config --root ${root}`);
+    if (!(err instanceof CalendarSetupError)) deps.stderr(`check it with: meeting-kit render --check --root ${root}`);
     return 2;
   }
 
