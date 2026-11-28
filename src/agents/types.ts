@@ -56,7 +56,7 @@ export interface AgentDefinition {
    * error before the run starts.
    */
   takes?: "meeting" | "input";
-  /** Instructions, relative to the repository root: appended to the system prompt. */
+  /** The instruction template, relative to the kit's root (the runner's `codeRoot`, not the vault): the system prompt. */
   instructions: string;
   model?: string; // "sonnet"; undefined means the profile default
   /** Claude Code --allowedTools entries: Read, Grep, Glob, Write, mcp__<server>__<tool>, ... */
@@ -64,7 +64,7 @@ export interface AgentDefinition {
   /** Keys of the MCP config the runner is given (e.g. "calendar", "records"); every other server is not loaded. */
   mcpServers: string[];
   writes: WriteScope;
-  /** A JSON Schema file (relative to the repository root): the run answers in that shape (--json-schema). */
+  /** A JSON Schema file, relative to the kit's root: the run answers in that shape (--json-schema). */
   schema?: string;
   /** What the model is asked to do, or null when there is nothing to do (the model is not invoked). */
   prepare(ctx: PrepareContext): Prepared | null;

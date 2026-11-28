@@ -5,13 +5,15 @@
  * lives in the consuming repository's `meeting-kit.yaml` (this module reads and validates it) and in the instruction
  * appendices it points to. Two readers:
  *
- *   - the runner, at run time, from its fresh clone of the repository: owner, organization, identity, agents,
- *     instructions (so a config change reaches the next run with the content, at the same commit);
+ *   - the runner, at run time, from its fresh clone of the repository: owner, organization, timezone, calendar,
+ *     identity, agents, instructions (so a config change reaches the next run with the content, at the same commit);
  *   - `meeting-kit render`, at authoring time, into the repository's committed `windmill/` tree: timezone, calendar,
- *     mcp, windmill.
+ *     mcp, windmill (the schedules' zone, the calendar gate, the MCP config run.sh writes).
+ *
+ * docs/config.md says which part reads which field.
  *
  * `version` is the config's own major version. A kit release that changes the shape incompatibly bumps it and says
- * how to migrate in CHANGELOG.md (graft's convention). Unknown keys are errors, so a typo never silently does nothing.
+ * how to migrate in CHANGELOG.md (an **Upgrading** subsection). Unknown keys are errors, so a typo never silently does nothing.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

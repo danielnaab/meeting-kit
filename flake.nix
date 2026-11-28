@@ -1,4 +1,4 @@
-# The kit's development flake: its package, a dev shell, and the tests as a check. Consumers don't use it: graft's
+# The kit's development flake: its package, a dev shell, and the tests as a check. Consumers don't use it: tuteur's
 # mkFlake reads pattern.nix from their submodule. The package here is pattern.nix's tool, so it is defined once.
 {
   description = "meeting-kit: content-neutral meeting agents (synthesis, triage, briefing) for Markdown work-memory vaults";
