@@ -12,16 +12,24 @@ export interface RunOptions {
   dryRun: boolean;
   /** Keep the clone instead of removing it at the end. */
   keep: boolean;
-  remote: string;
+  /** The repository to clone; absent with --here. */
+  remote?: string;
   mcpConfigPath?: string;
   today: string; // YYYY-MM-DD, local
+  /**
+   * --here: run in this checkout (the directory the command ran in), commit, and never push: under pot, a
+   * `pot dispatch --recipe` clone, whose commits a host step checks (`meeting-kit write-scope`) and pushes.
+   */
+  here?: string;
 }
 
 export const USAGE = [
-  "usage: meeting-kit run <agent> [--meeting ID [--why TEXT] | --input JSON] [--dry-run] [--keep] [--remote URL] [--mcp-config PATH] [--today YYYY-MM-DD]",
+  "usage: meeting-kit run <agent> [--meeting ID [--why TEXT] | --input JSON] [--dry-run] [--keep] [--remote URL | --here] [--mcp-config PATH] [--today YYYY-MM-DD]",
   "  --meeting ID   meeting-briefing: the meeting, by its ID from `meeting-kit meetings`",
   "  --why TEXT     meeting-briefing: one line on why it gets a briefing (optional)",
   "  --input JSON   meeting-triage: the calendar gate's day (optional)",
+  "  --here         run in this checkout, which must be clean; commit, never push",
+  "  (from the environment when not given: MEETING_KIT_MEETING, MEETING_KIT_DRY_RUN, MEETING_KIT_MCP_CONFIG, MEETING_KIT_REMOTE)",
 ].join("\n");
 
 export function localDate(d: Date): string {
@@ -29,13 +37,24 @@ export function localDate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export function parseArgs(argv: string[], env: Record<string, string | undefined>, now = new Date()): RunOptions {
+/** A variable a recipe's caller sets; empty is unset. */
+function fromEnv(env: Record<string, string | undefined>, name: string): string | undefined {
+  const value = env[name];
+  return value === undefined || value === "" ? undefined : value;
+}
+
+export function parseArgs(
+  argv: string[],
+  env: Record<string, string | undefined>,
+  now = new Date(),
+  cwd = process.cwd(),
+): RunOptions {
   const positional: string[] = [];
   const values: Record<string, string> = {};
   const flags = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg === "--dry-run" || arg === "--keep") flags.add(arg);
+    if (arg === "--dry-run" || arg === "--keep" || arg === "--here") flags.add(arg);
     else if (["--meeting", "--why", "--input", "--remote", "--mcp-config", "--today"].includes(arg)) {
       const value = argv[++i];
       if (value === undefined) throw new Error(`${arg} needs a value\n${USAGE}`);
@@ -45,10 +64,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   if (positional.length !== 1) throw new Error(USAGE);
 
-  const meeting = values["--meeting"];
+  // A recipe's words are fixed (pot dispatch --recipe), so its caller's inputs come as variables: a flag wins.
+  const meetingFlag = values["--meeting"];
+  const meeting = meetingFlag ?? fromEnv(env, "MEETING_KIT_MEETING");
   const why = values["--why"];
   if (meeting !== undefined && !parseMeetingId(meeting)) {
-    throw new Error(`--meeting ${meeting} is not a meeting ID (<date>/<uid>); list the IDs with: meeting-kit meetings`);
+    const what = meetingFlag !== undefined ? "--meeting" : "MEETING_KIT_MEETING";
+    throw new Error(`${what} ${meeting} is not a meeting ID (<date>/<uid>); list the IDs with: meeting-kit meetings`);
   }
   if (meeting !== undefined && values["--input"] !== undefined) throw new Error(`--meeting or --input, not both\n${USAGE}`);
   if (why !== undefined && meeting === undefined) throw new Error(`--why goes with --meeting\n${USAGE}`);
@@ -64,18 +86,26 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   const today = values["--today"] ?? localDate(now);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error(`--today must be YYYY-MM-DD, not ${today}`);
-  const remote = values["--remote"] ?? env.MEETING_KIT_REMOTE;
-  if (!remote) throw new Error("no remote: pass --remote or set MEETING_KIT_REMOTE");
+  const dryEnv = fromEnv(env, "MEETING_KIT_DRY_RUN");
+  if (dryEnv !== undefined && !["true", "1", "false", "0"].includes(dryEnv)) {
+    throw new Error(`MEETING_KIT_DRY_RUN is true, 1, false or 0, not ${dryEnv}`);
+  }
+  const here = flags.has("--here");
+  if (here && values["--remote"] !== undefined) throw new Error(`--here or --remote, not both\n${USAGE}`);
+  if (here && flags.has("--keep")) throw new Error("--keep goes with a clone; --here works in this checkout, which stays");
+  const remote = here ? undefined : (values["--remote"] ?? env.MEETING_KIT_REMOTE);
+  if (!here && !remote) throw new Error("no remote: pass --remote or set MEETING_KIT_REMOTE (or --here, to run in this checkout)");
 
   return {
     agent: positional[0]!,
     meeting,
     why,
     input,
-    dryRun: flags.has("--dry-run"),
+    dryRun: flags.has("--dry-run") || dryEnv === "true" || dryEnv === "1",
     keep: flags.has("--keep"),
     remote,
-    mcpConfigPath: values["--mcp-config"],
+    mcpConfigPath: values["--mcp-config"] ?? fromEnv(env, "MEETING_KIT_MCP_CONFIG"),
     today,
+    here: here ? cwd : undefined,
   };
 }

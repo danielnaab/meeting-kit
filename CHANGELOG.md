@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A kit for pot (kit/1.2), with one fixed-word recipe per agent** (`pattern.nix`): `meeting-synthesis`,
+  `meeting-triage` and `meeting-briefing`, each `meeting-kit run <agent> --here`, for `pot dispatch --recipe <agent>`
+  (pot v0.7.0). The command `meeting-kit` has write access to the checkout; its reach beyond its own variables is
+  the consumer's, through `perSystem.kitArgs.meeting-kit.requests`. A repository whose flake takes pot gets it in its
+  `pot-kits`; one without, nothing changes.
+- **`meeting-kit run --here`** ([docs/cli.md](docs/cli.md#meeting-kit-run)): the run works in the checkout it starts
+  in (pot's clone), which must be clean, and commits without pushing (status `committed`).
+- **A recipe's inputs from the environment** when the flag is not given: `MEETING_KIT_MEETING`,
+  `MEETING_KIT_DRY_RUN`, `MEETING_KIT_MCP_CONFIG`.
+- **`meeting-kit write-scope --agent NAME BASE..TIP`**, also `meeting-write-scope` in the repository's tools
+  ([docs/cli.md](docs/cli.md#meeting-kit-write-scope)): the host's check of an agent's commits against its write
+  scope before a push. It is no kit command, so pot never wraps it.
+
 ## v0.8.1 - 2026-11-28
 
 Docs only.

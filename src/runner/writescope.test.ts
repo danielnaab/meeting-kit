@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { AgentDefinition } from "../agents/types.ts";
-import { AgentRegistry } from "./registry.ts";
 import { sh, tempDir, writeFile } from "./testkit.ts";
 import { checkRange, main } from "./writescope.ts";
 
@@ -82,7 +81,7 @@ describe("meeting-kit write-scope", () => {
     const err: string[] = [];
     const code = await main(argv, {
       cwd,
-      registry: new AgentRegistry({ "meeting-synthesis": async () => agent }),
+      agents: { "meeting-synthesis": agent },
       stdout: (l) => void out.push(l),
       stderr: (l) => void err.push(l),
     });

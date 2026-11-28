@@ -6,7 +6,8 @@ stderr, say what failed, and give the command that fixes it or tries again.
 
 | Command | What it does |
 |---|---|
-| `meeting-kit run <agent> [options]` | Run one meeting agent on a fresh clone of the repository (below) |
+| `meeting-kit run <agent> [options]` | Run one meeting agent on a fresh clone of the repository, or in this checkout with `--here` (below) |
+| `meeting-kit write-scope --agent NAME BASE..TIP` | Check an agent's commits against its write scope, on the host, before a push (below) |
 | `meeting-kit meetings [--json] [--date YYYY-MM-DD] [--root DIR]` | List the day's meetings, by the ID `run meeting-briefing --meeting` takes |
 | `meeting-kit capture [--root DIR] [FILE]` | File a transcript (FILE, or stdin) in the vault and print its path |
 | `meeting-kit render [--root DIR] [--check]` | Write (or check) the repository's `windmill/` tree from `meeting-kit.yaml` |
@@ -114,11 +115,19 @@ raw/meetings/2026-11/2026-11-05-weekly-sync.md
 ## `meeting-kit run`
 
 ```text
-meeting-kit run <agent> [--meeting ID [--why TEXT] | --input JSON] [--dry-run] [--keep] [--remote URL]
+meeting-kit run <agent> [--meeting ID [--why TEXT] | --input JSON] [--dry-run] [--keep] [--remote URL | --here]
                         [--mcp-config PATH] [--today YYYY-MM-DD]
 ```
 
-The repository is `--remote`, or `MEETING_KIT_REMOTE`. Logs go to stderr. The last stdout line is a JSON
+The repository is `--remote`, or `MEETING_KIT_REMOTE`. With `--here`, the run works in the checkout it starts in
+instead: no clone and no push. The checkout must be clean, ignored files included (`git status --ignored`), or the
+run fails before the model runs. A run that commits ends `committed`; the commit stays for a host step to check
+(`write-scope`, below) and push. This is the kit's recipe for pot (`pot dispatch --recipe meeting-synthesis` runs
+`meeting-kit run meeting-synthesis --here` in pot's clone). `--keep` goes with a clone only.
+
+A recipe's words are fixed, so its inputs come from the environment when the flag is not given (an empty value is
+unset): `MEETING_KIT_MEETING` for `--meeting`, `MEETING_KIT_DRY_RUN` (`true` or `1`; `false` or `0`) for
+`--dry-run`, and `MEETING_KIT_MCP_CONFIG` for `--mcp-config` (under pot, `/run/pot/mcp.json`). Logs go to stderr. The last stdout line is a JSON
 summary, `{agent, status, created, cost, output}`, plus `notices` and, for a failed run, `error`. `--dry-run`
 prints the prompt and the claude arguments, and calls no model.
 
@@ -136,6 +145,28 @@ that `meetings` uses. An ID the calendar doesn't list for that day fails the run
 
 | Code | Meaning |
 |---|---|
-| 0 | The run finished: `pushed`, `no-changes`, `nothing-to-do` or `dry-run` |
+| 0 | The run finished: `pushed`, `committed` (with `--here`), `no-changes`, `nothing-to-do` or `dry-run` |
 | 1 | The run failed (`status: "failed"`); the summary's `error` says why |
 | 2 | Usage: a bad argument, or one the agent does not take. Nothing is cloned and no summary is printed. |
+
+## `meeting-kit write-scope`
+
+```text
+meeting-kit write-scope --agent NAME BASE..TIP
+```
+
+The host's check of an agent's commits before they are pushed, in the checkout it runs in: every commit in
+`BASE..TIP`, each with its own changes, against the agent's write scope, as the runner checks a finished run. A
+created file must be in the agent's `writes.create` or `writes.modify`, a changed one in `writes.modify` (generated
+`notebook/**/index.md` files always pass), and nothing is deleted. A rename is a deletion and a creation. It reads
+git alone: no config, no model, no network.
+
+Under pot, the workflow's host steps run it between `pot review ID --fetch` and the push:
+`meeting-write-scope --agent meeting-synthesis main..pot-ID/main`. The repository's tools have it as
+`meeting-write-scope` too: a host command, not a kit command, so pot never wraps it and no run can start it.
+
+| Code | Meaning |
+|---|---|
+| 0 | Every change is inside the scope: `write-scope: meeting-synthesis: 1 commit in main..pot-1ac1/main, inside its write scope` |
+| 1 | A change is outside it: stderr names each path and why (`README.md (modified outside writes.modify)`) |
+| 2 | Usage, an unknown agent, or a range git can't read |

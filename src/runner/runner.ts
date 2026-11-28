@@ -10,6 +10,11 @@
  * the remote rejects (another writer got there first) is retried on a fresh clone by replaying the run's
  * deterministic part: the model's created files are written again and `finish` runs again on top of the new state.
  * No model ever rebases or resolves a conflict; a created file that now exists on the remote fails the run.
+ *
+ * With --here the run works in the checkout it was started in instead (under pot, a `pot dispatch --recipe` clone):
+ * no clone and no push. The checkout must be clean, ignored files included, so the scope check sees only this run's
+ * changes and a fallback's reset discards nothing else. The commit stays there, for a host step to check
+ * (`meeting-kit write-scope`) and push.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +30,7 @@ import { composeInstructions } from "./instructions.ts";
 import { agentNamed, type Agents } from "./registry.ts";
 import { checkFinishChanges, checkModelChanges } from "./scope.ts";
 
-export type RunStatus = "nothing-to-do" | "pushed" | "no-changes" | "failed" | "dry-run";
+export type RunStatus = "nothing-to-do" | "pushed" | "committed" | "no-changes" | "failed" | "dry-run";
 
 /** The one-line JSON summary printed at the end; `output` is the structured output of a schema agent. */
 export interface RunSummary {
@@ -103,14 +108,14 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
   const freshClone = async (): Promise<{ root: string; branch: string }> => {
     const root = join(work, `repo-${clones.length + 1}`);
     clones.push(root);
-    const { branch } = await clone(opts.remote, root);
+    const { branch } = await clone(opts.remote!, root);
     log(`cloned ${opts.remote} (${branch}) into ${root}`);
     return { root, branch };
   };
 
   try {
     const agent = agentNamed(deps.agents, opts.agent);
-    const first = await freshClone();
+    const first = opts.here === undefined ? await freshClone() : await checkoutHere(opts.here, log);
     const config = readConfig(first.root);
     if (!(config.agents as string[]).includes(opts.agent)) {
       throw new RunFailure(`${opts.agent} is not enabled in meeting-kit.yaml (agents: ${config.agents.join(", ") || "none"})`);
@@ -181,6 +186,11 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
         summary.status = "no-changes";
         return summary;
       }
+      if (opts.here !== undefined) {
+        log(`committed in ${target.root} (${target.branch}); not pushed`);
+        summary.status = "committed";
+        return summary;
+      }
       const pushed = await push(target.root, target.branch);
       if (pushed.ok) {
         log(`pushed to ${target.branch}`);
@@ -199,9 +209,26 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
     return summary;
   } finally {
     rmSync(mcpConfigPath, { force: true });
-    if (opts.keep) log(`kept clone(s): ${clones.join(", ")}`);
+    if (opts.keep && clones.length > 0) log(`kept clone(s): ${clones.join(", ")}`);
     else rmSync(work, { recursive: true, force: true });
   }
+}
+
+/** --here: the checkout's top and branch, refused unless it is clean (ignored files included). */
+async function checkoutHere(dir: string, log: (line: string) => void): Promise<{ root: string; branch: string }> {
+  const top = await exec(["git", "rev-parse", "--show-toplevel"], dir);
+  if (top.code !== 0) throw new RunFailure(`--here: ${dir} is not in a git checkout`);
+  const root = top.stdout.trim();
+  const dirty = await status(root, { ignored: true });
+  if (dirty.length > 0) {
+    throw new RunFailure(
+      `--here needs a clean checkout, ignored files included; ${root} has ${dirty.length} change(s), such as ${dirty[0]!.path} (git status --ignored)`,
+    );
+  }
+  const head = await exec(["git", "symbolic-ref", "--short", "HEAD"], root);
+  const branch = head.code === 0 ? head.stdout.trim() : "HEAD";
+  log(`working in ${root} (${branch})`);
+  return { root, branch };
 }
 
 /** finish, scope check, indexes and checks, scope check again, commit. `committed` is false when nothing changed. */
