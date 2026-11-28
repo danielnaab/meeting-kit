@@ -12,7 +12,26 @@ describe("meeting-kit.yaml", () => {
     expect(c.owner.short).toBe("Alex");
     expect(c.agents).toEqual(["meeting-synthesis", "meeting-triage", "meeting-briefing"]);
     expect(c.windmill.webhook).toEqual({ route: "example-vault/meeting-push", signatureHeader: "X-Forgejo-Signature" });
-    expect(c.mcp.servers.calendar!.url).toBe("https://mcp.example.com/calendar/mcp");
+    expect(c.mcp.servers.calendar).toEqual({ url: "https://mcp.example.com/calendar/mcp", tools: "all" });
+    expect(c.mcp.servers.contacts!.tools).toEqual(["Contacts__search_contacts", "Contacts__get_contact"]);
+    expect(c.calendar).toEqual({ id: "work/alex@example.com", tool: "Calendar__events" });
+  });
+
+  test("tool access is required per server, and the calendar tool is named", () => {
+    const raw = Bun.YAML.parse(require("node:fs").readFileSync(join(example, "meeting-kit.yaml"), "utf8")) as any;
+    delete raw.mcp.servers.calendar.tools;
+    raw.mcp.servers.contacts.tools = [];
+    raw.mcp.servers.records = { url: "https://mcp.example.com/records/mcp", tools: "everything" };
+    delete raw.calendar.tool;
+    expect(() => parseConfig(raw)).toThrow(
+      /servers\.calendar\.tools: must be "all"[\s\S]*servers\.contacts\.tools: must be "all"[\s\S]*servers\.records\.tools: must be "all"[\s\S]*calendar\.tool: must be a non-empty string/,
+    );
+  });
+
+  test("a version 1 file says how to move to version 2", () => {
+    const raw = Bun.YAML.parse(require("node:fs").readFileSync(join(example, "meeting-kit.yaml"), "utf8")) as any;
+    raw.version = 1;
+    expect(() => parseConfig(raw)).toThrow(/version: 1 is the format before meeting-kit v0\.7\.0.*CHANGELOG \(v0\.7\.0, Upgrading\)/);
   });
 
   test("a missing file says what it is for", () => {
@@ -21,7 +40,7 @@ describe("meeting-kit.yaml", () => {
 
   test("every problem is listed, unknown keys included", () => {
     const raw = Bun.YAML.parse(require("node:fs").readFileSync(join(example, "meeting-kit.yaml"), "utf8")) as any;
-    raw.version = 2;
+    raw.version = 3;
     raw.owner.nickname = "x";
     raw.timezone = "not a zone";
     raw.windmill.schedules.synthesis = "*/15 * * * *";
@@ -33,7 +52,7 @@ describe("meeting-kit.yaml", () => {
       expect(err).toBeInstanceOf(ConfigError);
       message = (err as Error).message;
     }
-    expect(message).toContain("version: must be 1");
+    expect(message).toContain("version: must be 2");
     expect(message).toContain("owner.nickname: unknown key");
     expect(message).toContain("timezone: must be an IANA zone");
     expect(message).toContain("schedules.synthesis: must be a six-field cron");

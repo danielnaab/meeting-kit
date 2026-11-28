@@ -1,5 +1,51 @@
 # Changelog
 
+## v0.7.0 - 2026-11-28
+
+A breaking version: `meeting-kit.yaml` moves to `version: 2`. The kit names no MCP tools any more: the repository
+grants tool access per server, and names the calendar tool the calendar gate calls (review item A3).
+
+### Changed
+
+- **`mcp.servers.<key>.tools` (required)** grants an agent given that server either every tool (`all`, only for an
+  endpoint that exposes read-only tools) or the tools listed, as the server names them. The runner turns it into
+  `--allowedTools` (`mcp__<key>`, or `mcp__<key>__<tool>`). Before, the kit hard-coded a gateway's tool names
+  (`src/agents/mcp-tools.ts`, removed), and an agent pointed at a server with other names ran without its tools and
+  no error.
+- **`calendar.tool` (required)** names the calendar server's tool that lists one day. The workday_start calendar
+  gate, `meeting-kit meetings` and `run --meeting` call it. Its input and answer are documented in
+  [docs/config.md](docs/config.md#the-calendar-tool), and an answer in another shape fails with an error naming the
+  tool.
+- **Prompts** (meeting-triage, meeting-briefing) describe lookups in plain language and name no tools.
+- `AgentDefinition.tools` holds only Claude Code's own tools; `mcpServers` still names the server keys.
+
+### Upgrading
+
+1. `just upgrade meeting-kit@v0.7.0` (0.y: tuteur takes it only by name).
+2. In `meeting-kit.yaml`: set `version: 2`; add `calendar.tool` (the tool the kit called before was
+   `Calendar__events`); give each `mcp.servers.<key>` a `tools`. For the servers and names v0.6 assumed:
+
+   ```yaml
+   calendar:
+     id: ...
+     tool: Calendar__events
+   mcp:
+     servers:
+       calendar:
+         url: ...
+         tools: [Calendar__list_calendars, Calendar__events, Calendar__search, Calendar__get_event, Calendar__free_busy]
+       contacts:
+         url: ...
+         tools: [Contacts__search_contacts, Contacts__get_contact]
+       records:
+         url: ...
+         tools: [Records__search_records, Records__read_record, Records__related_records]
+   ```
+
+   Use `tools: all` for a server only when its endpoint exposes read-only tools alone.
+3. `just meeting-render` and commit `windmill/` (the calendar gate now names the tool).
+4. Done when `just meeting-check` and `just check` pass. A version 1 file fails with a message that points here.
+
 ## v0.6.1 - 2026-11-28
 
 The first of the 2026-11-09 review's changes (group A): a `capture` command, two prompt fixes and a docs pass.

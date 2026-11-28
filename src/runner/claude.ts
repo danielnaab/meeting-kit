@@ -7,6 +7,7 @@
  * agent's servers keeps every other MCP server unloaded.
  */
 import type { AgentDefinition } from "../agents/types.ts";
+import type { McpServer } from "../config/config.ts";
 
 /** Always denied, whatever the agent lists. */
 export const DISALLOWED_TOOLS = ["Bash", "WebFetch", "WebSearch"];
@@ -43,6 +44,19 @@ export function buildClaudeArgs(input: ClaudeArgsInput): string[] {
     "--output-format",
     "json",
   ];
+}
+
+/**
+ * The --allowedTools entries for the agent's MCP servers, from meeting-kit.yaml's grants: `mcp__<key>` (every tool)
+ * for `tools: all`, else `mcp__<key>__<tool>` for each tool listed. The kit names no tools: a server the agent asks
+ * for that the repository has not configured gets no entries.
+ */
+export function mcpAllowedTools(servers: Record<string, McpServer>, keys: string[]): string[] {
+  return keys.flatMap((key) => {
+    const server = Object.hasOwn(servers, key) ? servers[key] : undefined;
+    if (!server) return [];
+    return server.tools === "all" ? [`mcp__${key}`] : server.tools.map((tool) => `mcp__${key}__${tool}`);
+  });
 }
 
 export interface McpConfig {

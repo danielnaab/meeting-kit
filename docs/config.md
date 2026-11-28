@@ -8,7 +8,8 @@ problem. Unknown keys are errors.
 Three parts of the kit read the file:
 
 - **The runner, at run time,** reads it from its fresh clone of the vault: `owner`, `organization`, `timezone`,
-  `calendar`, `agents`, `identity`, `instructions`. A change merged to the vault reaches the next run.
+  `calendar`, `agents`, `identity`, `instructions`, and each `mcp.servers.<key>.tools` (what its agent may call).
+  A change merged to the vault reaches the next run.
 - **`meeting-kit render`** reads it when you render: `timezone`, `calendar`, `mcp`, `windmill`. A change needs
   `just meeting-render` and a commit, then the host's Windmill sync.
 - **`meeting-kit meetings`, and the runner for `--meeting`,** read `calendar`, `timezone`, and
@@ -19,7 +20,7 @@ Three parts of the kit read the file:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `version` | yes | The config format, `1`. A kit major release that changes the format says how to migrate. |
+| `version` | yes | The config format, `2` (from meeting-kit v0.7.0). It changes only with a breaking kit release, whose CHANGELOG says how to migrate. |
 | `owner.name`, `owner.short` | yes | The person whose work the vault holds: the full name, and how the instructions address them. |
 | `organization` | yes | Whose work this is. The agents keep the vault to it. |
 | `timezone` | yes | An IANA zone. It sets the agents' "today" and the schedules' zone. |
@@ -27,7 +28,9 @@ Three parts of the kit read the file:
 | `identity.name`, `identity.email` | yes | The author of the agents' commits. |
 | `instructions.<agent>` | no | A Markdown file in the repository, appended to that agent's instructions under "Local rules". Use it for rules and facts specific to this vault: people's aliases, which sources to trust, boundaries. |
 | `calendar.id` | yes | The calendar the triage and briefings read, as the calendar MCP server names it. |
+| `calendar.tool` | yes | The calendar server's tool that lists one day, as the server names it (for example `Calendar__events`). The workday_start calendar gate, `meeting-kit meetings` and `run --meeting` call it; its input and answer are below. |
 | `mcp.servers.<key>.url` | yes | The MCP servers agents may be given, by the key an agent asks for (`calendar`, `contacts`, `records`). An agent is given only the servers it lists that are configured here. |
+| `mcp.servers.<key>.tools` | yes | The tools an agent given this server may call: `all` (every tool the server offers; only for an endpoint that exposes read-only tools), or a list of tool names as the server names them. The runner grants them with `--allowedTools` (`mcp__<key>` for `all`, else `mcp__<key>__<tool>`). The kit names no tools. |
 | `mcp.apiKey.header`, `.env`, `.variable` | yes | Every server gets the header `<header>: ${<env>}`. The agent runner sets `<env>` from the Windmill variable `f/<folder>/<variable>`. The rendered MCP config holds only the reference, never the key. |
 | `windmill.folder` | yes | The Windmill folder: `render` writes `windmill/f/<folder>/`, and the variables live under `f/<folder>/`. |
 | `windmill.mount` | yes | Where the agent worker mounts the repository's checkout, read-only. |
@@ -38,6 +41,29 @@ Three parts of the kit read the file:
 | `windmill.modelFallback.baseUrl` | no | Turns on the model fallback: when the Claude account hits its usage limit (a subscription's session, weekly or monthly limit, or a rate limit), the runner resets its clone and reruns the model once, through this Anthropic-compatible gateway (`ANTHROPIC_BASE_URL`, https). The job's result then has `fallback: "usage-limit"` and the label `model:fallback`. |
 | `windmill.modelFallback.variable` | with `baseUrl` | The Windmill variable under the folder that holds the gateway's key, sent as the bearer token. A missing variable warns and runs without the fallback. |
 | `windmill.modelFallback.header` | no | A header that also carries the key (`ANTHROPIC_CUSTOM_HEADERS`), for a gateway that reads it there. |
+
+## The calendar tool
+
+`calendar.tool` is called with:
+
+```json
+{ "start": "2026-11-09", "end": "2026-11-09", "calendars": ["<calendar.id>"] }
+```
+
+It answers with one text content holding a JSON object:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `events[]` | yes | The day's events |
+| `events[].calendar`, `uid`, `start`, `end`, `summary` | yes | Strings. `start` and `end` are ISO 8601 with offset (a date for an all-day event). |
+| `events[].all_day` | yes | Boolean |
+| `events[].status`, `busy`, `organizer`, `attendee_count`, `location`, `recurring` | no | Used by the gate's rule when present: `status: "cancelled"` and `busy: false` drop an event, and fewer than two attendees does too |
+| `stale_calendars` | no | Calendars not synced lately, passed on as given |
+| `omitted` | no | Events past the server's per-call cap |
+| `error` | no | A message: the call failed |
+
+An answer without `events`, or an event missing a required field, fails the run (or the gate) with an error naming
+the tool, rather than running on a day it misread.
 
 ## Instruction templates
 

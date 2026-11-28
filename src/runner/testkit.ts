@@ -64,9 +64,11 @@ export function remoteLog(remote: string, format = "%s"): string[] {
 }
 
 /** A valid meeting-kit.yaml for a seeded remote: fictional owner, every agent enabled, commits by Test Agents. */
-export function configYaml(extra: { agents?: string[]; instructions?: Record<string, string>; calendarUrl?: string } = {}): string {
+export function configYaml(
+  extra: { agents?: string[]; instructions?: Record<string, string>; calendarUrl?: string; servers?: string } = {},
+): string {
   const lines = [
-    "version: 1",
+    "version: 2",
     "owner: { name: Sam Rivera, short: Sam }",
     "organization: Example Co",
     "timezone: America/Denver",
@@ -75,9 +77,9 @@ export function configYaml(extra: { agents?: string[]; instructions?: Record<str
     ...(extra.instructions
       ? ["instructions:", ...Object.entries(extra.instructions).map(([agent, path]) => `  ${agent}: ${path}`)]
       : []),
-    "calendar: { id: work/sam@example.com }",
+    "calendar: { id: work/sam@example.com, tool: Calendar__events }",
     "mcp:",
-    `  servers: { calendar: { url: "${extra.calendarUrl ?? "https://mcp.example.com/calendar"}" } }`,
+    `  servers: ${extra.servers ?? `{ calendar: { url: "${extra.calendarUrl ?? "https://mcp.example.com/calendar"}", tools: all } }`}`,
     "  apiKey: { header: X-API-Key, variable: mcp_api_key, env: MCP_API_KEY }",
     "windmill:",
     "  folder: example_vault",

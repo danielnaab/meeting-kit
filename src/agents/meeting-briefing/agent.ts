@@ -13,7 +13,6 @@ import { splitNote } from "../../vault/frontmatter.ts";
 import { MEETINGS, meetingFile } from "../../vault/meetings.ts";
 import { linkPath } from "../../vault/names.ts";
 import { People } from "../../people/people.ts";
-import { CALENDAR_READS, CONTACTS_READS, RECORDS_READS } from "../mcp-tools.ts";
 import type { AgentDefinition, FinishContext, PrepareContext, RunMeeting } from "../types.ts";
 
 const DIR = "src/agents/meeting-briefing";
@@ -73,7 +72,7 @@ function link(from: string, to: string, label: string): string {
 
 function attendeeLines(root: string, target: string, event: BriefingInput): string[] {
   const queries = [event.organizer].filter((q): q is string => typeof q === "string" && !!q.trim());
-  if (queries.length === 0) return ["The calendar listing names no organizer: take the attendees from `get_event`."];
+  if (queries.length === 0) return ["The calendar listing names no organizer: take the attendees from the event on the calendar."];
   const people = People.load(root);
   return queries.map((query) => {
     const found = people.resolve(query);
@@ -131,7 +130,7 @@ const agent: AgentDefinition = {
   takes: "meeting",
   instructions: `${DIR}/instructions.md`,
   model: "sonnet",
-  tools: ["Read", "Grep", "Glob", "Write", ...CALENDAR_READS, ...CONTACTS_READS, ...RECORDS_READS],
+  tools: ["Read", "Grep", "Glob", "Write"],
   mcpServers: ["calendar", "contacts", "records"],
   writes: {
     create: ["notebook/records/meetings/*/*-briefing.md"],

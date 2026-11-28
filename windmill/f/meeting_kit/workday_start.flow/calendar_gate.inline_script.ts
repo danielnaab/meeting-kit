@@ -11,7 +11,7 @@ export async function main(calendar: string, calendar_mcp_url: string) {
   // The calendar server's key: the same Windmill variable and header the agents' MCP config uses.
   const key = await variable("f/meeting_kit/{{api_key_variable}}");
   const client = mcpClient(calendar_mcp_url, { "{{api_key_header}}": key }, "meeting-kit-calendar-gate");
-  const result = await day(client, todayIn("{{timezone}}"), calendar);
+  const result = await day(client, todayIn("{{timezone}}"), calendar, "{{calendar_tool}}");
   for (const d of result.dropped) console.log(`dropped ${d.start} ${d.summary}: ${d.reason}`);
   return result;
 }

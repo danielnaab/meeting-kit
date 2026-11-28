@@ -40,18 +40,8 @@ test("definition: tools, servers and write scope", () => {
   expect(agent.name).toBe("meeting-briefing");
   expect(agent.model).toBe("sonnet");
   expect(agent.mcpServers).toEqual(["calendar", "contacts", "records"]);
-  expect(agent.tools).toEqual(
-    expect.arrayContaining([
-      "Read",
-      "Grep",
-      "Glob",
-      "Write",
-      "mcp__calendar__Calendar__get_event",
-      "mcp__contacts__Contacts__search_contacts",
-      "mcp__records__Records__search_records",
-    ]),
-  );
-  expect(agent.tools).not.toContain("Edit");
+  // The kit names no MCP tools: meeting-kit.yaml grants them per server (the runner's mcpAllowedTools).
+  expect(agent.tools).toEqual(["Read", "Grep", "Glob", "Write"]);
   expect(agent.writes).toEqual({
     create: ["notebook/records/meetings/*/*-briefing.md"],
     modify: ["notebook/records/daily/*/*.md"],
@@ -130,7 +120,7 @@ test("prepare: resolves the calendar's organizer against wiki/people", () => {
   expect(prompt("Ada Lovelace <ada@example.org>")).toContain("Ada Lovelace <ada@example.org>: [Ada Lovelace](../../../wiki/people/ada-lovelace.md)");
   expect(prompt("Alan")).toMatch(/Alan: candidates .*Alan Kay.*\[Alan Turing\]\(\.\.\/\.\.\/\.\.\/wiki\/people\/Alan%20Turing\.md\)/);
   expect(prompt("grace@example.org")).toMatch(/grace@example.org: no person note/);
-  expect(prompt()).toMatch(/names no organizer.*get_event/);
+  expect(prompt()).toMatch(/names no organizer.*the event on the calendar/);
 });
 
 test("finish: links the created briefing from the day's note under Work, once", () => {

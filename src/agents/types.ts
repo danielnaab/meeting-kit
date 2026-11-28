@@ -59,9 +59,12 @@ export interface AgentDefinition {
   /** The instruction template, relative to the kit's root (the runner's `codeRoot`, not the vault): the system prompt. */
   instructions: string;
   model?: string; // "sonnet"; undefined means the profile default
-  /** Claude Code --allowedTools entries: Read, Grep, Glob, Write, mcp__<server>__<tool>, ... */
+  /** Claude Code's own tools the agent may use (Read, Grep, Glob, Write). MCP tools are never named here. */
   tools: string[];
-  /** Keys of the MCP config the runner is given (e.g. "calendar", "records"); every other server is not loaded. */
+  /**
+   * Keys of the MCP servers the agent may be given (e.g. "calendar", "records"); every other server is not loaded.
+   * Which of a server's tools it may call is meeting-kit.yaml's `mcp.servers.<key>.tools` (the runner's grant).
+   */
   mcpServers: string[];
   writes: WriteScope;
   /** A JSON Schema file, relative to the kit's root: the run answers in that shape (--json-schema). */

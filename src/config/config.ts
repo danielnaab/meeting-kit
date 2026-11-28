@@ -19,16 +19,21 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const CONFIG_FILE = "meeting-kit.yaml";
-export const CONFIG_VERSION = 1;
+export const CONFIG_VERSION = 2;
 export const AGENTS = ["meeting-synthesis", "meeting-triage", "meeting-briefing"] as const;
 export type AgentName = (typeof AGENTS)[number];
 
+/** The tools an agent given this server may call: every tool (`"all"`, for a read-only endpoint), or these. */
+export type McpTools = "all" | string[];
+
 export interface McpServer {
   url: string;
+  /** As the server names them (`Calendar__events`); the runner grants `mcp__<key>__<tool>`, or `mcp__<key>` for all. */
+  tools: McpTools;
 }
 
 export interface MeetingKitConfig {
-  version: 1;
+  version: 2;
   /** The person whose work the vault holds: `name` in full, `short` as the instructions address them. */
   owner: { name: string; short: string };
   /** Whose work this is ("Example Co"): the instructions keep the vault to it. */
@@ -41,11 +46,15 @@ export interface MeetingKitConfig {
   identity: { name: string; email: string };
   /** Per-agent Markdown, relative to the repository root, appended to the kit's instructions. */
   instructions: Partial<Record<AgentName, string>>;
-  /** The calendar the briefings read (an id the calendar MCP server understands). */
-  calendar: { id: string };
   /**
-   * MCP servers the agents may be given, by the key an agent asks for (calendar, contacts, records). Each gets the
-   * header `apiKey.header: ${<apiKey.env>}`; the value is read from the Windmill variable `apiKey.variable`.
+   * The calendar the briefings read (an id the calendar MCP server understands), and the calendar server's tool that
+   * lists one day of it (docs/config.md, "The calendar tool"): the calendar gate and `meeting-kit meetings` call it.
+   */
+  calendar: { id: string; tool: string };
+  /**
+   * MCP servers the agents may be given, by the key an agent asks for (calendar, contacts, records), each with the
+   * tools an agent may call there. Each gets the header `apiKey.header: ${<apiKey.env>}`; the value is read from the
+   * Windmill variable `apiKey.variable`.
    */
   mcp: {
     servers: Record<string, McpServer>;
@@ -102,6 +111,7 @@ class Reader {
 }
 
 const CRON6 = /^\S+( \S+){5}$/;
+const TOOL = /^[A-Za-z0-9_.-]+$/;
 
 /** Validate a parsed meeting-kit.yaml. Throws ConfigError listing every problem. */
 export function parseConfig(raw: unknown, source = CONFIG_FILE): MeetingKitConfig {
@@ -109,12 +119,16 @@ export function parseConfig(raw: unknown, source = CONFIG_FILE): MeetingKitConfi
   const top = r.obj(raw, source, [
     "version", "owner", "organization", "timezone", "agents", "identity", "instructions", "calendar", "mcp", "windmill",
   ]);
-  if (top.version !== CONFIG_VERSION) {
+  if (top.version === 1) {
+    r.errors.push(
+      `${source}.version: 1 is the format before meeting-kit v0.7.0; move to version ${CONFIG_VERSION} with the kit's CHANGELOG (v0.7.0, Upgrading): add calendar.tool and mcp.servers.<key>.tools`,
+    );
+  } else if (top.version !== CONFIG_VERSION) {
     r.errors.push(`${source}.version: must be ${CONFIG_VERSION} (this kit reads version ${CONFIG_VERSION})`);
   }
   const owner = r.obj(top.owner, `${source}.owner`, ["name", "short"]);
   const identity = r.obj(top.identity, `${source}.identity`, ["name", "email"]);
-  const calendar = r.obj(top.calendar, `${source}.calendar`, ["id"]);
+  const calendar = r.obj(top.calendar, `${source}.calendar`, ["id", "tool"]);
   const mcp = r.obj(top.mcp, `${source}.mcp`, ["servers", "apiKey"]);
   const servers = r.obj(mcp.servers, `${source}.mcp.servers`, Object.keys(isObj(mcp.servers) ? mcp.servers : {}));
   const apiKey = r.obj(mcp.apiKey, `${source}.mcp.apiKey`, ["header", "variable", "env"]);
@@ -141,8 +155,16 @@ export function parseConfig(raw: unknown, source = CONFIG_FILE): MeetingKitConfi
   const serverMap: Record<string, McpServer> = {};
   for (const [k, v] of Object.entries(servers)) {
     if (!/^[a-z][a-z0-9_-]*$/.test(k)) r.errors.push(`${source}.mcp.servers.${k}: key must be [a-z][a-z0-9_-]*`);
-    const s = r.obj(v, `${source}.mcp.servers.${k}`, ["url"]);
-    serverMap[k] = { url: r.str(s, "url", `${source}.mcp.servers.${k}`, { pattern: /^https?:\/\//, hint: "must be an http(s) URL" }) };
+    const at = `${source}.mcp.servers.${k}`;
+    const s = r.obj(v, at, ["url", "tools"]);
+    let tools: McpTools = [];
+    if (s.tools === "all") tools = "all";
+    else if (Array.isArray(s.tools) && s.tools.length > 0 && s.tools.every((t) => typeof t === "string" && TOOL.test(t))) {
+      tools = s.tools as string[];
+    } else {
+      r.errors.push(`${at}.tools: must be "all" (every tool: only for a read-only server) or a list of the server's tool names`);
+    }
+    serverMap[k] = { url: r.str(s, "url", at, { pattern: /^https?:\/\//, hint: "must be an http(s) URL" }), tools };
   }
 
   let webhook: WindmillConfig["webhook"];
@@ -168,7 +190,7 @@ export function parseConfig(raw: unknown, source = CONFIG_FILE): MeetingKitConfi
   }
 
   const config: MeetingKitConfig = {
-    version: 1,
+    version: 2,
     owner: { name: r.str(owner, "name", `${source}.owner`), short: r.str(owner, "short", `${source}.owner`) },
     organization: r.str(top, "organization", source),
     timezone: r.str(top, "timezone", source, { pattern: /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/, hint: "must be an IANA zone like America/Chicago" }),
@@ -178,7 +200,10 @@ export function parseConfig(raw: unknown, source = CONFIG_FILE): MeetingKitConfi
       email: r.str(identity, "email", `${source}.identity`, { pattern: /^[^@\s]+@[^@\s]+$/, hint: "must be an email address" }),
     },
     instructions,
-    calendar: { id: r.str(calendar, "id", `${source}.calendar`) },
+    calendar: {
+      id: r.str(calendar, "id", `${source}.calendar`),
+      tool: r.str(calendar, "tool", `${source}.calendar`, { pattern: TOOL, hint: "must be a tool name, as the calendar server names it" }),
+    },
     mcp: {
       servers: serverMap,
       apiKey: {

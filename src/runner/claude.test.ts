@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { buildClaudeArgs, claudeModelRunner, fallbackFromEnv, filterMcpConfig, isUsageLimit, parseClaudeResult } from "./claude.ts";
+import { buildClaudeArgs, claudeModelRunner, fallbackFromEnv, filterMcpConfig, isUsageLimit, mcpAllowedTools, parseClaudeResult } from "./claude.ts";
 
 test("claude args: restricted, allowlisted, strict MCP, JSON output", () => {
   expect(
@@ -48,6 +48,20 @@ test("claude args: a prompt that looks like an option is refused", () => {
   expect(() =>
     buildClaudeArgs({ prompt: "--help", instructions: "i", tools: [], mcpConfigPath: "/m.json" }),
   ).toThrow(/prompt/);
+});
+
+test("MCP grants come from meeting-kit.yaml: the whole server, or the tools listed", () => {
+  const servers = {
+    calendar: { url: "a", tools: "all" as const },
+    contacts: { url: "b", tools: ["Contacts__search_contacts", "Contacts__get_contact"] },
+    finance: { url: "c", tools: "all" as const },
+  };
+  expect(mcpAllowedTools(servers, ["calendar", "contacts", "records"])).toEqual([
+    "mcp__calendar",
+    "mcp__contacts__Contacts__search_contacts",
+    "mcp__contacts__Contacts__get_contact",
+  ]);
+  expect(mcpAllowedTools(servers, [])).toEqual([]);
 });
 
 test("MCP config keeps only the agent's servers", () => {
