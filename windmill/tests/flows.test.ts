@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AGENT_NAMES } from "../../src/runner/registry.ts";
+import { AGENTS as AGENT_NAMES } from "../../src/config/config.ts";
 import { config, F, FOLDER, ROOT, TEMPLATES } from "./rendered.ts";
 
 const RUN = `f/${FOLDER}/agent/run`;
@@ -50,7 +50,7 @@ describe("the runner script", async () => {
     expect(meta.schema.properties.agent.enum).toEqual([...AGENT_NAMES]);
     expect(meta.schema.properties.dry_run.enum).toEqual(["false", "true"]);
   });
-  test("the agent dropdown is rendered from the runner's registry, not written in the template", async () => {
+  test("the agent dropdown is rendered from the kit's agent list, not written in the template", async () => {
     const template = await yaml(`${TEMPLATES}/agent/run.script.yaml`);
     expect(template.schema.properties.agent.enum).toEqual(["{{agent_enum}}"]);
   });

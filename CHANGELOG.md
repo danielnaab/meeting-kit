@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.8.0 - 2026-11-28
+
+A breaking version for callers of `meeting-kit check-config`, which is gone (review items C1 and C3).
+`meeting-kit.yaml` is unchanged (`version: 2`).
+
+### Removed
+
+- **`meeting-kit check-config`.** `meeting-kit render --check` and every command that reads the config validate
+  it the same way and list every problem. `just meeting-check` now runs `render --check` alone.
+
+### Changed
+
+- **One agent list.** `src/config/config.ts` `AGENTS` names the agents; the runner's `src/runner/registry.ts` is a
+  static map from those names to their definitions (`AGENT_DEFINITIONS`), checked by the type checker, in place of
+  the `AgentRegistry` class and its lazy module loaders. The rendered runner script's agent dropdown is rendered
+  from `AGENTS`. The rendered `agent/run.script.yaml` changes only in a comment.
+
+### Upgrading
+
+1. `just upgrade meeting-kit@v0.8.0` (0.y: tuteur takes it only by name), then `just meeting-render` and commit
+   `windmill/`.
+2. A script or recipe of the repository's own that calls `meeting-kit check-config --root DIR`: call
+   `meeting-kit render --check --root DIR` instead.
+3. Done when `just meeting-check` and `just check` pass.
+
 ## v0.7.0 - 2026-11-28
 
 A breaking version: `meeting-kit.yaml` moves to `version: 2`. The kit names no MCP tools any more: the repository

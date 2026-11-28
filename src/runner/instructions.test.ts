@@ -47,8 +47,8 @@ test("an appendix is appended under Local rules, with its path, verbatim", () =>
 });
 
 test("the kit's three instruction templates render with any valid config", async () => {
-  const { AGENT_NAMES } = await import("./registry.ts");
-  for (const name of AGENT_NAMES) {
+  const { AGENTS } = await import("../config/config.ts");
+  for (const name of AGENTS) {
     const { default: agent } = await import(`../agents/${name}/agent.ts`);
     const template = await Bun.file(join(import.meta.dir, "../..", agent.instructions)).text();
     const text = renderTemplate(template, config);

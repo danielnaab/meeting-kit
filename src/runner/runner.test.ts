@@ -4,7 +4,6 @@ import { join } from "node:path";
 import type { AgentDefinition, FinishContext } from "../agents/types.ts";
 import type { ModelRequest, ModelResult, ModelRunner } from "./claude.ts";
 import type { RunOptions } from "./cli.ts";
-import { AgentRegistry } from "./registry.ts";
 import { DEFAULT_CHECKS, defaultChecks, type RunSummary, runAgent } from "./runner.ts";
 import { configYaml, pushConcurrent, remoteFile, remoteLog, seedRemote, tempDir, writeFile } from "./testkit.ts";
 
@@ -83,7 +82,7 @@ async function run(
       remote,
     },
     {
-      registry: new AgentRegistry({ [agent.name]: async () => agent }),
+      agents: { [agent.name]: agent },
       codeRoot: opts.codeRoot ?? codeCheckout(),
       model,
       fallback: opts.fallback,

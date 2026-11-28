@@ -2,7 +2,7 @@
 
 A repository that uses meeting-kit describes itself in `meeting-kit.yaml` at its top. The kit holds nothing about
 any repository: no names, calendars, servers, or schedules. [examples/meeting-kit.yaml](../examples/meeting-kit.yaml)
-is a complete example. `meeting-kit check-config` (part of `just meeting-check`) validates the file and lists every
+is a complete example. `meeting-kit render --check` (`just meeting-check`) validates the file and lists every
 problem. Unknown keys are errors.
 
 Three parts of the kit read the file:

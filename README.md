@@ -70,7 +70,7 @@ To upgrade, run `just upgrade` (tuteur moves the submodule to the new tag), read
 
 | Path | What it is |
 |---|---|
-| `src/cli.ts` | The `meeting-kit` command: `run`, `meetings`, `capture`, `render`, `check-config`, `version` ([docs/cli.md](docs/cli.md)) |
+| `src/cli.ts` | The `meeting-kit` command: `run`, `meetings`, `capture`, `render`, `version` ([docs/cli.md](docs/cli.md)) |
 | `src/meetings/` | The meetings a caller can name: one day of the calendar, by ID (`meetings`, `run --meeting`) |
 | `src/config/` | `meeting-kit.yaml`: the contract between the kit and a repository |
 | `src/runner/` | One agent run: clone, prepare, model, scope checks, finish, index and checks, commit, push |

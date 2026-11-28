@@ -20,7 +20,6 @@ meeting_kit := env("MEETING_KIT", "meeting-kit")
 # Validate meeting-kit.yaml and check that windmill/ is rendered from it and from this kit version
 [group('meetings')]
 meeting-check:
-    "{{meeting_kit}}" check-config --root {{quote(justfile_directory())}}
     "{{meeting_kit}}" render --root {{quote(justfile_directory())}} --check
 
 # Render windmill/ from meeting-kit.yaml and the kit's templates (after editing the config or upgrading the kit)
