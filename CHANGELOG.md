@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.6.1 - 2026-11-28
+
+The first of the 2026-11-09 review's changes (group A): a `capture` command, two prompt fixes and a docs pass.
+Compatible: `meeting-kit.yaml` and the rendered `windmill/` tree are unchanged.
+
+### Added
+
+- **`meeting-kit capture [--root DIR] [FILE]`** files a transcript (FILE, or stdin) in the vault and prints its
+  path inside `notebook/`, as `bun src/capture/capture.ts` did. A caller runs the command from the repository's
+  tools instead of the pattern's source. [docs/cli.md](docs/cli.md) documents the input's frontmatter (`date` and
+  `title` required, the rest kept) and the exit codes: 0 filed, 1 input it can't file, 2 usage.
+
+### Changed
+
+- **meeting-briefing: no em-dash rule.** The kit's instructions no longer ban em dashes (the synthesis template
+  uses them). A repository that wants a house style says so in its `instructions` appendix.
+- **meeting-briefing: `title` is double-quoted** in the briefing's frontmatter, so a title with a colon no longer
+  breaks it.
+- **Docs:** the README pins through tuteur (`.patterns/`, `tuteur add -C .`, no `nix run .#` at a vault's top),
+  sets `allow-duplicate-variables` beside the import, and points at CHANGELOG.md's newest release instead of a
+  fixed tag; graft's names are gone from the comments; `config.ts` says the runner also reads `timezone` and
+  `calendar`; `AgentDefinition.instructions` and `schema` are relative to the kit, not the vault.
+
+### Upgrading
+
+1. `just upgrade` (a patch: tuteur takes it unnamed). No render: `windmill/` is unchanged.
+2. A caller of `bun <pattern>/src/capture/capture.ts --root DIR` can move to `meeting-kit capture --root DIR` from
+   the repository's tools. The script still runs, with the same output.
+3. Done when `just meeting-check` and `just check` pass.
+
 ## v0.6.0 - 2026-11-27
 
 A breaking version: the provider file is `pattern.nix`, tuteur's name for it from v0.2.1, in place of graft's

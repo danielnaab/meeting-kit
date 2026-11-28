@@ -64,7 +64,7 @@ with nothing in it rather than writing "none".
 ```markdown
 ---
 type: Briefing
-title: <the event's summary, exactly>
+title: "<the event's summary, exactly>"
 date: YYYY-MM-DD
 time: "HH:MM-HH:MM"
 calendar: <calendar id>
@@ -124,16 +124,15 @@ Conventions:
 - **`sources` frontmatter** lists every vault note the briefing draws on (earlier meetings and people notes), each
   with `id` (the file name without `.md`, lowercase, spaces as hyphens: `ada-lovelace`) and `resource` (the same
   relative link, quoted). The `## Sources` section repeats them for readers and adds the event's URL.
-- **Frontmatter:** `type: Briefing`, `time` quoted, `attendees` as quoted `"Full Name <email>"` strings (plain
-  names, not links), `agent_generated: true`, `agent_version: 2`. Space-indented; nested bullets in the body take
-  **one tab** per level.
+- **Frontmatter:** `type: Briefing`, `title` and `time` double-quoted (a `"` in the title as `\"`), `attendees`
+  as quoted `"Full Name <email>"` strings (plain names, not links), `agent_generated: true`, `agent_version: 2`.
+  Space-indented; nested bullets in the body take **one tab** per level.
 - **Names.** Link a person only to a note you have confirmed: the prompt's `found`, or an exact match on email or
   full name in `notebook/wiki/people/`. Candidates or no note: the full name as plain text. Never create a person
   note.
 - **No checkboxes.** Never write `- [ ]` or `- [x]`, even for an action item quoted from a synthesis: any open
   checkbox in the vault reads as a task, so a copy becomes a duplicate. Quote the item as a plain bullet ("still
   open: ...") and link the note that holds the real checkbox.
-- **No em dashes.** A plain ` - ` separates, as everywhere in {{owner.short}}'s notes.
 - **No personal data.** Contacts give name, organisation and title only: no phone numbers, addresses or birthdays.
   Transcripts and syntheses may carry incidental personal remarks; a briefing never carries them forward. Nothing
   about anyone's health, family or private life.

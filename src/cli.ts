@@ -3,11 +3,12 @@
  *
  *   meeting-kit run <agent> [--meeting ID [--why TEXT] | --input JSON] [--dry-run] [--keep] [--remote URL] [--mcp-config PATH] [--today DATE]
  *   meeting-kit meetings [--json] [--date DATE] [--root DIR]   the meetings `run meeting-briefing --meeting` accepts
+ *   meeting-kit capture [--root DIR] [FILE]      land a transcript in the vault; prints its path
  *   meeting-kit render [--root DIR] [--check]    write (or check) the repository's windmill/ tree from its config
  *   meeting-kit check-config [--root DIR]        validate the repository's meeting-kit.yaml
  *   meeting-kit version                          the kit's version (CHANGELOG.md's newest heading)
  *
- * A consuming repository gets it in its graft tools (pattern.nix builds nix/package.nix from graft's store copy of the
+ * A consuming repository gets it in its tools (pattern.nix builds nix/package.nix from tuteur's store copy of the
  * kit's submodule), never from its own source, so the repository's content never enters the Nix store.
  */
 import { readFileSync } from "node:fs";
@@ -20,6 +21,8 @@ export const USAGE = `usage: meeting-kit <command> [args]
   run <agent> [options]      run one meeting agent (meeting-kit run --help)
   meetings [--json] [--date YYYY-MM-DD] [--root DIR]
                              list the day's meetings, by the ID \`run meeting-briefing --meeting\` takes
+  capture [--root DIR] [FILE]
+                             land a transcript (FILE, or stdin) in the vault and print its path
   render [--root DIR] [--check]
                              write the repository's windmill/ tree from meeting-kit.yaml (--check: report drift)
   check-config [--root DIR]  validate meeting-kit.yaml
@@ -47,6 +50,14 @@ export async function main(argv: string[]): Promise<number> {
         env: process.env,
         stdout: (line) => console.log(line),
         stderr: (line) => console.error(line),
+      });
+    }
+    case "capture": {
+      const { main: capture } = await import("./capture/capture.ts");
+      return capture(rest, {
+        stdout: (line) => console.log(line),
+        stderr: (line) => console.error(line),
+        stdin: () => Bun.stdin.text(),
       });
     }
     case "render": {

@@ -36,8 +36,8 @@ async function git(cwd: string, args: string[], env?: Record<string, string>): P
 }
 
 /**
- * A shallow clone of `remote` into `dir`, with its scions (git submodules, graft v2.13.0) filled, nested ones
- * too: the agents read the kits there (`bun <scions>/meeting-kit/...`) and check-kb follows links into them.
+ * A shallow clone of `remote` into `dir`, with its patterns (git submodules) filled, nested ones
+ * too: the agents read the kits there (`bun <patterns>/meeting-kit/...`) and check-kb follows links into them.
  * Submodules are fetched at depth 1 where the server allows it, else whole. Returns the checked-out branch.
  */
 export async function clone(remote: string, dir: string): Promise<{ branch: string }> {

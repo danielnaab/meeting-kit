@@ -1,6 +1,6 @@
 # The `meeting-kit` command
 
-A repository that grafts the kit has `meeting-kit` in its graft tools. Output is for people by default. `--json`,
+A repository that pins the kit has `meeting-kit` in its tools (`pattern.nix`). Output is for people by default. `--json`,
 where a command has it, prints one JSON object whose `schema` field names its shape and version. Errors go to
 stderr, say what failed, and give the command that fixes it or tries again.
 
@@ -8,6 +8,7 @@ stderr, say what failed, and give the command that fixes it or tries again.
 |---|---|
 | `meeting-kit run <agent> [options]` | Run one meeting agent on a fresh clone of the repository (below) |
 | `meeting-kit meetings [--json] [--date YYYY-MM-DD] [--root DIR]` | List the day's meetings, by the ID `run meeting-briefing --meeting` takes |
+| `meeting-kit capture [--root DIR] [FILE]` | File a transcript (FILE, or stdin) in the vault and print its path |
 | `meeting-kit render [--root DIR] [--check]` | Write (or check) the repository's `windmill/` tree from `meeting-kit.yaml` |
 | `meeting-kit check-config [--root DIR]` | Validate `meeting-kit.yaml` |
 | `meeting-kit version` | The kit's version |
@@ -79,6 +80,37 @@ not listed: Focus time (13:00): no other attendees
 | 0 | Listed (an empty day too) |
 | 1 | The calendar could not be read. stderr has the server's answer and the command to try again. |
 | 2 | The command can't start as given: an argument, `meeting-kit.yaml`, or the key's environment variable |
+
+## `meeting-kit capture`
+
+```text
+meeting-kit capture [--root DIR] [FILE]
+```
+
+Files one freshly transcribed meeting in the vault at `--root` (default `.`), where meeting-synthesis finds it, and
+prints the note's path inside `notebook/`. It reads stdin without FILE.
+
+The input is Markdown with YAML frontmatter, then the transcript:
+
+| Key | Required | Meaning |
+|---|---|---|
+| `date` | yes | The meeting's day, `YYYY-MM-DD`. It picks the month folder and the file name. |
+| `title` | yes | The meeting's title. It names the file (`<date>-<slug>.md`). Quote it when it holds a colon. |
+| anything else | no | Kept as given (for example `time`, `duration`, `attendees`, `source`). `type` is replaced. |
+
+The note is `notebook/raw/meetings/YYYY-MM/<date>-<slug>.md`, with `type: Transcript` and `title` first. An existing
+note is never overwritten: a second meeting with the same day and title gets `-2`, `-3`, and so on.
+
+```sh
+$ meeting-kit capture --root ~/vault recording.md
+raw/meetings/2026-11/2026-11-05-weekly-sync.md
+```
+
+| Code | Meaning |
+|---|---|
+| 0 | Filed; stdout is the note's path inside `notebook/` |
+| 1 | The input can't be filed: no `date` or `title`, frontmatter that is not valid YAML, or an unreadable FILE |
+| 2 | Usage: an unknown option, or more than one FILE |
 
 ## `meeting-kit run`
 

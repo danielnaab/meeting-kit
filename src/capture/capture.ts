@@ -1,11 +1,14 @@
 /**
- * Capture: land a freshly transcribed meeting in this vault, at the layout in ../vault/meetings.ts.
+ * `meeting-kit capture [--root DIR] [FILE]`: land a freshly transcribed meeting in the vault at DIR (default `.`),
+ * at the layout in ../vault/meetings.ts, and print the note's path inside notebook/. Reads stdin without FILE.
  *
- *   bun src/capture/capture.ts [--root .] [FILE]     (reads stdin without FILE; prints the note's path)
+ * Input (docs/cli.md, "meeting-kit capture"): Markdown with YAML frontmatter holding at least `date` (YYYY-MM-DD)
+ * and `title`, then the transcript. Every other frontmatter key is kept as given. The note gets `type: Transcript`
+ * and `title` first and is never overwritten: a second meeting with the same date and title gets a numbered name.
+ * Synthesis picks it up from there (pendingTranscripts).
  *
- * Input is the Markdown the Mac's finalize.py renders: frontmatter with at least `date` and `title`, then the
- * transcript. The note gets `type: Transcript` and `title` first and is never overwritten: a second meeting
- * with the same date and title gets a numbered name. Synthesis picks it up from there (pendingTranscripts).
+ * Exit codes: 0 written; 1 the input can't be taken (no date or title, invalid frontmatter, unreadable FILE);
+ * 2 usage.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -32,8 +35,54 @@ export function captureTranscript(root: string, rendered: string): string {
   return path;
 }
 
+export const USAGE = "usage: meeting-kit capture [--root DIR] [FILE]   (stdin without FILE)";
+
+export interface CaptureDeps {
+  stdout: (line: string) => void;
+  stderr: (line: string) => void;
+  /** The transcript when no FILE is given. */
+  stdin: () => Promise<string>;
+}
+
+export async function main(argv: string[], deps: CaptureDeps): Promise<number> {
+  let values: { root?: string; help?: boolean };
+  let positionals: string[];
+  try {
+    ({ values, positionals } = parseArgs({
+      args: argv,
+      options: { root: { type: "string" }, help: { type: "boolean", short: "h" } },
+      allowPositionals: true,
+      strict: true,
+    }));
+  } catch (err) {
+    const option = /'(--?[^']+)'/.exec((err as Error).message)?.[1];
+    deps.stderr(`${option ? `unknown option ${option}` : (err as Error).message}\n${USAGE}`);
+    return 2;
+  }
+  if (values.help) {
+    deps.stdout(USAGE);
+    return 0;
+  }
+  if (positionals.length > 1) {
+    deps.stderr(`one transcript at a time, not ${positionals.length}\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const rendered = positionals[0] !== undefined ? readFileSync(positionals[0], "utf8") : await deps.stdin();
+    deps.stdout(captureTranscript(resolve(values.root ?? "."), rendered));
+    return 0;
+  } catch (err) {
+    deps.stderr((err as Error).message);
+    return 1;
+  }
+}
+
 if (import.meta.main) {
-  const { values, positionals } = parseArgs({ options: { root: { type: "string", default: "." } }, allowPositionals: true });
-  const rendered = positionals[0] ? readFileSync(positionals[0], "utf8") : await Bun.stdin.text();
-  console.log(captureTranscript(resolve(values.root!), rendered));
+  process.exit(
+    await main(Bun.argv.slice(2), {
+      stdout: (line) => console.log(line),
+      stderr: (line) => console.error(line),
+      stdin: () => Bun.stdin.text(),
+    }),
+  );
 }
