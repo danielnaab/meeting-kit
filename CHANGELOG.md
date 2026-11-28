@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.8.1 - 2026-11-28
+
+Docs only.
+
+- **`docs/executable-kits.md`** now says only how meeting-kit applies the rules for kits that ship code, which
+  moved to tuteur's guide [Ship code in a kit](https://github.com/danielnaab/tuteur/blob/main/docs/guides/ship-code.md)
+  (review item D3). Its "Evolving" section is gone.
+
+### Upgrading
+
+`just upgrade` (a patch). Nothing else changes.
+
 ## v0.8.0 - 2026-11-28
 
 A breaking version for callers of `meeting-kit check-config`, which is gone (review items C1 and C3).

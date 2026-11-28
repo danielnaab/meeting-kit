@@ -81,7 +81,7 @@ To upgrade, run `just upgrade` (tuteur moves the submodule to the new tag), read
 | `pattern.nix` | What a repository that pins the kit gets: the `meeting-kit` tool, with the kit's pinned bun |
 | `nix/package.nix` | The command, built from the kit's own commit |
 | `meeting-kit.just` | Recipes a repository imports |
-| `docs/` | [the command](docs/cli.md), [config](docs/config.md), [executable kits](docs/executable-kits.md) (the pattern this kit follows) |
+| `docs/` | [the command](docs/cli.md), [config](docs/config.md), [executable kits](docs/executable-kits.md) (how the kit applies tuteur's "Ship code in a kit") |
 
 ## Develop
 
