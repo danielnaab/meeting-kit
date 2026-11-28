@@ -22,7 +22,10 @@
 
 import type { McpClient } from "../shared/mcp.ts";
 
-/** An event as the calendar server's `events` tool lists it (render.py, event_dict, full=false). */
+/**
+ * An event as the calendar tool lists it: meeting-kit.yaml `calendar.tool`, whose input and answer are documented in
+ * the kit's docs/config.md, "The calendar tool". `checkListing` checks the required fields.
+ */
 export interface CalendarEvent {
   calendar: string;
   uid: string;
@@ -39,7 +42,7 @@ export interface CalendarEvent {
   description?: string;
 }
 
-/** What the triage is given about one event. The description stays behind: get_event has it. */
+/** What the triage is given about one event. The description stays behind: the event itself has it. */
 export type Meeting = Omit<CalendarEvent, "description" | "all_day" | "busy">;
 
 export interface Dropped { summary: string; start: string; reason: string }
@@ -84,15 +87,29 @@ export interface Day {
   omitted: number;
 }
 
-/** One day of `calendar` through the calendar server. A tool error throws. */
-export async function day(client: McpClient, date: string, calendar: string): Promise<Day> {
-  const listing = await client.tool("Calendar__events", { start: date, end: date, calendars: [calendar] });
-  if (listing.error) throw new Error(`Calendar__events: ${listing.error}`);
-  if (!Array.isArray(listing.events)) throw new Error("Calendar__events: no events in the answer");
+const FORMAT = `the answer is not the calendar tool's format (meeting-kit docs/config.md, "The calendar tool")`;
+
+/** The calendar tool's answer, checked: a server that answers in another shape fails here, by name, not later. */
+function checkListing(tool: string, listing: any): CalendarEvent[] {
+  if (!Array.isArray(listing?.events)) throw new Error(`${tool}: ${FORMAT}: no events list`);
+  listing.events.forEach((e: any, i: number) => {
+    for (const key of ["calendar", "uid", "start", "end", "summary"]) {
+      if (typeof e?.[key] !== "string") throw new Error(`${tool}: ${FORMAT}: events[${i}].${key} is not a string`);
+    }
+    if (typeof e.all_day !== "boolean") throw new Error(`${tool}: ${FORMAT}: events[${i}].all_day is not a boolean`);
+  });
+  return listing.events;
+}
+
+/** One day of `calendar` through the calendar server's `tool`. A tool error, or an answer in another shape, throws. */
+export async function day(client: McpClient, date: string, calendar: string, tool: string): Promise<Day> {
+  const listing = await client.tool(tool, { start: date, end: date, calendars: [calendar] });
+  if (listing.error) throw new Error(`${tool}: ${listing.error}`);
+  const events = checkListing(tool, listing);
   return {
     date,
     calendar,
-    ...triageable(listing.events),
+    ...triageable(events),
     stale_calendars: listing.stale_calendars ?? [],
     omitted: listing.omitted ?? 0,
   };

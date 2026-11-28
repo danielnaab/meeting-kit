@@ -112,7 +112,7 @@ export function listing(d: Day): MeetingsListing {
 
 /** One day of the configured calendar. A calendar the server can't read throws. */
 export async function listMeetings(client: McpClient, config: MeetingKitConfig, date: string): Promise<MeetingsListing> {
-  return listing(await day(client, date, config.calendar.id));
+  return listing(await day(client, date, config.calendar.id, config.calendar.tool));
 }
 
 export class MeetingNotFound extends Error {}

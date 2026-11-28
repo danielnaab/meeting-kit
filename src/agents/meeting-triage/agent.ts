@@ -3,7 +3,6 @@
  * briefing. Step 2 of the weekday workday-start flow; the input is the calendar gate's day (windmill meeting_briefing/calendar.ts `Day`), the
  * answer is structured output the flow loops over (one meeting-briefing run per chosen meeting). Writes nothing.
  */
-import { CALENDAR_READS } from "../mcp-tools.ts";
 import type { AgentDefinition, PrepareContext } from "../types.ts";
 
 const DIR = "src/agents/meeting-triage";
@@ -45,7 +44,7 @@ const agent: AgentDefinition = {
   takes: "input",
   instructions: `${DIR}/instructions.md`,
   model: "sonnet",
-  tools: ["Read", "Grep", "Glob", ...CALENDAR_READS],
+  tools: ["Read", "Grep", "Glob"],
   mcpServers: ["calendar"],
   writes: { create: [], modify: [] },
   schema: `${DIR}/output.schema.json`,

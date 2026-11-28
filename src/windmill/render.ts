@@ -54,6 +54,7 @@ export function templateValues(config: MeetingKitConfig): Record<string, string>
     ["folder", windmill.folder, "windmill.folder"],
     ["timezone", config.timezone, "timezone"],
     ["calendar_id", config.calendar.id, "calendar.id"],
+    ["calendar_tool", config.calendar.tool, "calendar.tool"],
     ["calendar_mcp_url", calendarServer?.url ?? "", "mcp.servers.calendar.url"],
     ["schedule_synthesis", windmill.schedules.synthesis, "windmill.schedules.synthesis"],
     ["schedule_workday_start", windmill.schedules.workdayStart, "windmill.schedules.workdayStart"],

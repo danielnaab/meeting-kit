@@ -2,7 +2,8 @@
 // as rendered from examples/meeting-kit.yaml, against a stand-in for Windmill's variables API and the calendar MCP
 // server. Synthetic events only.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dropReason, todayIn, triageable, type CalendarEvent } from "../f/meeting_kit/meeting_briefing/calendar.ts";
+import { day, dropReason, todayIn, triageable, type CalendarEvent } from "../f/meeting_kit/meeting_briefing/calendar.ts";
+import { mcpClient } from "../f/meeting_kit/shared/mcp.ts";
 import { config, F, FOLDER } from "./rendered.ts";
 
 const WORK_CALENDAR = config.calendar.id;
@@ -63,7 +64,7 @@ function standIn(answer: (args: any) => unknown) {
       if (msg.method === "initialize") return reply({ protocolVersion: "2025-03-26", capabilities: {} });
       const { name, arguments: args } = msg.params;
       calls.push({ name, args, key: req.headers.get(KEY_HEADER) });
-      if (name !== "Calendar__events") return reply({ isError: true, content: [{ type: "text", text: `unknown tool ${name}` }] });
+      if (name !== "Calendar__events" && name !== "cal_list_day") return reply({ isError: true, content: [{ type: "text", text: `unknown tool ${name}` }] });
       return reply({ content: [{ type: "text", text: JSON.stringify(answer(args)) }] });
     },
   });
@@ -123,6 +124,27 @@ describe("the calendar gate", async () => {
     } finally {
       broken.stop();
     }
+  });
+
+  test("an answer that is not the calendar tool's format fails the gate, naming the tool and the docs", async () => {
+    const odd = standIn(() => ({ events: [{ uid: "u1", summary: "Sprint review" }] }));
+    try {
+      await expect(gate(WORK_CALENDAR, odd.url)).rejects.toThrow(
+        /Calendar__events: the answer is not the calendar tool's format \(meeting-kit docs\/config\.md, "The calendar tool"\): events\[0\]\.calendar/,
+      );
+    } finally {
+      odd.stop();
+    }
+  });
+
+  test("the gate calls the tool meeting-kit.yaml names", async () => {
+    events = [event()];
+    extra = {};
+    const client = mcpClient(cal.url, { [KEY_HEADER]: "test-key" }, "test");
+    cal.calls.length = 0;
+    await day(client, "2026-11-09", WORK_CALENDAR, "cal_list_day");
+    expect(cal.calls.map((c) => c.name)).toEqual(["cal_list_day"]);
+    await expect(day(client, "2026-11-09", WORK_CALENDAR, "Other__events")).rejects.toThrow(/Other__events: unknown tool/);
   });
 
   test("an unreachable gateway fails the gate", async () => {

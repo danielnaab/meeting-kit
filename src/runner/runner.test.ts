@@ -185,6 +185,21 @@ describe("a successful run", () => {
     expect(commits(h.remote)).toBe(1);
   });
 
+  test("the agent's MCP tools are the ones meeting-kit.yaml grants", async () => {
+    let args: string[] = [];
+    const model: ModelRunner = {
+      async run(request) {
+        args = request.args;
+        return { ok: true, cost: 0.1, turns: 1 };
+      },
+    };
+    const servers = '{ calendar: { url: "https://c.example", tools: all }, records: { url: "https://r.example", tools: [Records__search_records] }, finance: { url: "https://f.example", tools: all } }';
+    const remote = seedRemote({ ...SEED, "meeting-kit.yaml": configYaml({ servers }) });
+    const h = await run(fixtureAgent({ tools: ["Read"], mcpServers: ["calendar", "records", "contacts"], finish: undefined }), model, { remote });
+    expect(h.summary.status).toBe("no-changes");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,mcp__calendar,mcp__records__Records__search_records");
+  });
+
   test("an MCP server the agent lists but the MCP config lacks is simply absent", async () => {
     const mcpConfigPath = join(tempDir(), "mcp.json");
     writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: { calendar: { url: "c" } } }));

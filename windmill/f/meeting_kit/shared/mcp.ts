@@ -11,7 +11,7 @@
 
 export interface McpClient {
   /**
-   * Call one tool by its gateway name (`<server>__<tool>`, e.g. `Notebook__note_read`) and return
+   * Call one tool by the name the server gives it (behind a gateway, often `<server>__<tool>`) and return
    * its first text content, parsed as JSON. A tool error, or a result with no text, throws.
    */
   tool(name: string, args: Record<string, unknown>): Promise<any>;

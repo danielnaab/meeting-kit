@@ -18,7 +18,7 @@ import type { AgentDefinition, RunMeeting } from "../agents/types.ts";
 import { type AgentName, loadConfig, type MeetingKitConfig } from "../config/config.ts";
 import { CalendarSetupError, calendarClient, findMeeting, MeetingNotFound } from "../meetings/meetings.ts";
 import type { McpClient } from "../../windmill/f/meeting_kit/shared/mcp.ts";
-import { buildClaudeArgs, filterMcpConfig, type ModelRunner } from "./claude.ts";
+import { buildClaudeArgs, filterMcpConfig, mcpAllowedTools, type ModelRunner } from "./claude.ts";
 import type { RunOptions } from "./cli.ts";
 import { clone, commitAll, exec, type Identity, push, status } from "./git.ts";
 import { composeInstructions } from "./instructions.ts";
@@ -135,7 +135,7 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
       prompt: prepared.prompt,
       instructions,
       model: agent.model,
-      tools: agent.tools,
+      tools: [...agent.tools, ...mcpAllowedTools(config.mcp.servers, agent.mcpServers)],
       mcpConfigPath,
       schema: agent.schema === undefined ? undefined : readRepoFile(deps.codeRoot, agent.schema, "schema"),
     });

@@ -39,8 +39,8 @@ test("definition: read-only, structured answer, calendar server only", () => {
   expect(agent.model).toBe("sonnet");
   expect(agent.writes).toEqual({ create: [], modify: [] });
   expect(agent.mcpServers).toEqual(["calendar"]);
-  expect(agent.tools).toEqual(expect.arrayContaining(["Read", "Grep", "Glob", "mcp__calendar__Calendar__get_event"]));
-  expect(agent.tools.filter((t) => t === "Write" || t === "Edit" || t.startsWith("mcp__contacts") || t.startsWith("mcp__records"))).toEqual([]);
+  // The kit names no MCP tools: meeting-kit.yaml grants them per server (the runner's mcpAllowedTools).
+  expect(agent.tools).toEqual(["Read", "Grep", "Glob"]);
   expect(agent.finish).toBeUndefined();
 });
 

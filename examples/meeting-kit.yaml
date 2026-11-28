@@ -1,6 +1,6 @@
 # meeting-kit.yaml: what this repository tells meeting-kit about itself (docs/config.md in the kit).
 # Copy to the repository's top, fill in, then `just meeting-render` and commit the rendered windmill/ tree.
-version: 1
+version: 2
 
 owner:
   name: Alex Example        # in full, as the instructions name the owner
@@ -20,11 +20,16 @@ instructions:
 
 calendar:
   id: work/alex@example.com
+  tool: Calendar__events    # the calendar server's tool that lists one day (docs/config.md, "The calendar tool")
 
 mcp:
   servers:                  # the keys agents ask for: calendar, contacts, records
-    calendar: { url: https://mcp.example.com/calendar/mcp }
-    contacts: { url: https://mcp.example.com/contacts/mcp }
+    calendar:
+      url: https://mcp.example.com/calendar/mcp
+      tools: all            # every tool: only for an endpoint that exposes read-only tools
+    contacts:
+      url: https://mcp.example.com/contacts/mcp
+      tools: [Contacts__search_contacts, Contacts__get_contact]   # these tools, as the server names them
   apiKey:
     header: X-API-Key       # each server gets this header ...
     env: MCP_API_KEY        # ... as ${MCP_API_KEY}, which run.sh sets from ...
