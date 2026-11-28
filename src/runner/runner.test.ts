@@ -5,7 +5,7 @@ import type { AgentDefinition, FinishContext } from "../agents/types.ts";
 import type { ModelRequest, ModelResult, ModelRunner } from "./claude.ts";
 import type { RunOptions } from "./cli.ts";
 import { DEFAULT_CHECKS, defaultChecks, type RunSummary, runAgent } from "./runner.ts";
-import { configYaml, pushConcurrent, remoteFile, remoteLog, seedRemote, tempDir, writeFile } from "./testkit.ts";
+import { configYaml, pushConcurrent, remoteFile, remoteLog, seedRemote, sh, tempDir, writeFile } from "./testkit.ts";
 
 /** Any agent the config enables; the definition itself is the fixture's. */
 const AGENT = "meeting-synthesis";
@@ -508,5 +508,63 @@ describe("default checks", () => {
   test("with a tools directory: the same programs from it", () => {
     expect(defaultChecks("/opt/tools/bin")).toEqual([["/opt/tools/bin/nb-index"], ["/opt/tools/bin/check-kb"], ["/opt/tools/bin/check-tasks"]]);
     expect(defaultChecks("/opt/tools/bin/")).toEqual([["/opt/tools/bin/nb-index"], ["/opt/tools/bin/check-kb"], ["/opt/tools/bin/check-tasks"]]);
+  });
+});
+
+describe("--here: in the checkout it runs in (a pot dispatch clone), committing and never pushing", () => {
+  function checkout(remote: string): string {
+    const dir = join(tempDir("here-"), "vault");
+    sh(tempDir(), "git", "clone", "--quiet", remote, dir);
+    return dir;
+  }
+  const log = (dir: string, format = "%s") => sh(dir, "git", "log", `--format=${format}`).trim().split("\n");
+
+  test("the model creates, finish appends, checks pass, commit; the remote is untouched", async () => {
+    const remote = seedRemote(SEED);
+    const here = checkout(remote);
+    const marker = join(tempDir(), "checks.log");
+    const { model, requests } = fakeModel({ "notebook/out/2026-11-06-sync.md": "# Sync\n" });
+    const h = await run(fixtureAgent(), model, { remote, here, checks: [["sh", "-c", `pwd >> ${marker}`]] });
+    expect(h.summary).toEqual({ agent: AGENT, status: "committed", created: ["notebook/out/2026-11-06-sync.md"], cost: 0.25, output: null });
+    expect(requests[0]!.cwd).toBe(here);
+    expect(readFileSync(marker, "utf8")).toBe(`${here}\n`);
+    expect(log(here, "%an <%ae>|%s")[0]).toBe("Test Agents <agents@example.invalid>|meeting-synthesis: create 1 file");
+    expect(readFileSync(join(here, DAILY), "utf8")).toBe("# 2026-11-06\n\n## Work\n- notebook/out/2026-11-06-sync.md\n");
+    expect(sh(here, "git", "status", "--porcelain")).toBe("");
+    expect(commits(remote)).toBe(1);
+    expect(existsSync(here)).toBe(true);
+  });
+
+  test("nothing to commit is no-changes; nothing to do leaves the checkout alone", async () => {
+    const remote = seedRemote(SEED);
+    const here = checkout(remote);
+    const idle = await run(fixtureAgent({ finish: undefined }), fakeModel({}).model, { remote, here });
+    expect(idle.summary.status).toBe("no-changes");
+    const none = await run(fixtureAgent({ prepare: () => null }), fakeModel({}).model, { remote, here });
+    expect(none.summary.status).toBe("nothing-to-do");
+    expect(log(here)).toHaveLength(1);
+  });
+
+  test("a checkout with changes (ignored files too) is refused before the model runs", async () => {
+    const remote = seedRemote(SEED);
+    for (const [path, content] of [["notes.md", "mine\n"], [".local/cache", "c\n"]] as const) {
+      const here = checkout(remote);
+      writeFile(here, path, content);
+      const { model, requests } = fakeModel({ "notebook/out/x.md": "x\n" });
+      const h = await run(fixtureAgent(), model, { remote, here });
+      expect(h.summary.status).toBe("failed");
+      expect(h.summary.error).toMatch(/--here needs a clean checkout/);
+      expect(requests).toHaveLength(0);
+      expect(readFileSync(join(here, path), "utf8")).toBe(content);
+    }
+  });
+
+  test("a write outside the scope fails and commits nothing", async () => {
+    const remote = seedRemote(SEED);
+    const here = checkout(remote);
+    const h = await run(fixtureAgent(), fakeModel({ "README.md": "changed\n" }).model, { remote, here });
+    expect(h.summary.status).toBe("failed");
+    expect(h.summary.error).toMatch(/write scope violated by the model/);
+    expect(log(here)).toHaveLength(1);
   });
 });

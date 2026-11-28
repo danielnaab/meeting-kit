@@ -63,6 +63,13 @@ The kit is a [tuteur](https://github.com/danielnaab/tuteur) pattern. In the repo
 5. **Deploy.** The host's Windmill sync pushes `windmill/f/<folder>/`. It needs the variables listed in the
    rendered `windmill/README.md`, under `f/<folder>/`.
 
+**Under pot** (the repository's flake takes pot, so tuteur hands the kit's `kit` to pot): the kit ships one
+recipe per agent, `meeting-kit run <agent> --here`, for `pot dispatch --recipe <agent>`. The agent commits in pot's
+clone and never pushes; the host then fetches the commits (`pot review ID --fetch`), checks them with
+`meeting-write-scope --agent <agent> main..pot-ID/main`, and pushes. The model's and MCP servers' hosts and
+credentials are the repository's to request, through `perSystem.kitArgs.meeting-kit.requests` (kit/1's requests
+shape); see `pattern.nix` and [docs/cli.md](docs/cli.md).
+
 To upgrade, run `just upgrade` (tuteur moves the submodule to the new tag), read `just changelog`, run
 `just meeting-render`, and commit. The diff of `windmill/` is the deployment change you are taking.
 

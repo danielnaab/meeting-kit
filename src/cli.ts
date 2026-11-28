@@ -1,7 +1,8 @@
 /**
  * meeting-kit: the kit's one command.
  *
- *   meeting-kit run <agent> [--meeting ID [--why TEXT] | --input JSON] [--dry-run] [--keep] [--remote URL] [--mcp-config PATH] [--today DATE]
+ *   meeting-kit run <agent> [--meeting ID [--why TEXT] | --input JSON] [--dry-run] [--keep] [--remote URL | --here] [--mcp-config PATH] [--today DATE]
+ *   meeting-kit write-scope --agent NAME BASE..TIP   the host's check of an agent's commits before a push
  *   meeting-kit meetings [--json] [--date DATE] [--root DIR]   the meetings `run meeting-briefing --meeting` accepts
  *   meeting-kit capture [--root DIR] [FILE]      land a transcript in the vault; prints its path
  *   meeting-kit render [--root DIR] [--check]    write (or check) the repository's windmill/ tree from its config
@@ -17,6 +18,8 @@ const KIT_ROOT = resolve(import.meta.dir, "..");
 
 export const USAGE = `usage: meeting-kit <command> [args]
   run <agent> [options]      run one meeting agent (meeting-kit run --help)
+  write-scope --agent NAME BASE..TIP
+                             check an agent's commits against its write scope, on the host, before a push
   meetings [--json] [--date YYYY-MM-DD] [--root DIR]
                              list the day's meetings, by the ID \`run meeting-briefing --meeting\` takes
   capture [--root DIR] [FILE]
@@ -37,6 +40,14 @@ export async function main(argv: string[]): Promise<number> {
       const { main: run } = await import("./runner/run.ts");
       return run(rest, {
         env: process.env,
+        stdout: (line) => console.log(line),
+        stderr: (line) => console.error(line),
+      });
+    }
+    case "write-scope": {
+      const { main: writeScope } = await import("./runner/writescope.ts");
+      return writeScope(rest, {
+        cwd: process.cwd(),
         stdout: (line) => console.log(line),
         stderr: (line) => console.error(line),
       });
