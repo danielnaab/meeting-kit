@@ -35,7 +35,7 @@ Three parts of the kit read the file:
 | `mcp.servers.<key>.url` | yes | The MCP servers agents may be given, by the key an agent asks for (`calendar`, `contacts`, `records`). An agent is given only the servers it lists that are configured here. |
 | `mcp.servers.<key>.tools` | yes | The tools an agent given this server may call: `all` (every tool the server offers; only for an endpoint that exposes read-only tools), or a list of tool names as the server names them. The runner grants them with `--allowedTools` (`mcp__<key>` for `all`, else `mcp__<key>__<tool>`). The kit names no tools. |
 | `mcp.apiKey.header`, `.env`, `.variable` | yes | Every server gets the header `<header>: ${<env>}`. The agent runner sets `<env>` from the Windmill variable `f/<folder>/<variable>`. The rendered MCP config holds only the reference, never the key. |
-| `windmill.folder` | yes | The Windmill folder: `render` writes `windmill/f/<folder>/`, and the variables live under `f/<folder>/`. |
+| `windmill.folder` | yes | The Windmill folder: `render` writes `windmill/f/<folder>/`, and the variables live under `f/<folder>/`. The rendered README's first line names it; `render` refuses an existing folder that line doesn't name, and on a rename removes the folder it rendered before. `wmill.yaml`'s `includes`, if they name the folder, are yours to change with it. |
 | `windmill.mount` | yes | Where the agent worker mounts the repository's checkout, read-only. |
 | `windmill.claudeConfigDir` | yes | claude's config directory under the worker's persistent home. |
 | `windmill.schedules.synthesis`, `.workdayStart` | yes | Six-field Windmill cron expressions in `timezone`: the synthesis tick and the weekday briefings. |

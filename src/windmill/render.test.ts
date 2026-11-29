@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, type MeetingKitConfig } from "../config/config.ts";
-import { KIT_WINDMILL, main, renderTree, templateValues } from "./render.ts";
+import { KIT_WINDMILL, main, markedFolder, marker, renderTree, templateValues } from "./render.ts";
 
 const EXAMPLES = join(import.meta.dir, "../../examples");
 const example = (): MeetingKitConfig => structuredClone(loadConfig(EXAMPLES));
@@ -15,10 +15,10 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-async function cli(args: string[]) {
+async function cli(args: string[], version = "v9.9.9") {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await main(args, { cwd: root, stdout: (s) => out.push(s), stderr: (s) => err.push(s) });
+  const code = await main(args, { cwd: root, stdout: (s) => out.push(s), stderr: (s) => err.push(s), version });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
@@ -148,6 +148,7 @@ describe("meeting-kit render", () => {
   });
 
   test("removes stale files from the folder, and leaves the rest of windmill/ alone", async () => {
+    await cli([]);
     mkdirSync(join(root, "windmill/f/example_vault/old"), { recursive: true });
     writeFileSync(join(root, "windmill/f/example_vault/old/gone.ts"), "x");
     mkdirSync(join(root, "windmill/f/other"), { recursive: true });
@@ -181,6 +182,54 @@ describe("meeting-kit render", () => {
     const r = await cli(["--check"]);
     expect(r.code).toBe(1);
     expect(r.err).toContain("changed: f/example_vault/workday_start.schedule.yaml");
+  });
+
+  test("the README's first line is the marker: the folder and the kit version", async () => {
+    await cli([]);
+    const first = readFileSync(join(root, "windmill/README.md"), "utf8").split("\n")[0]!;
+    expect(first).toBe(marker("example_vault", "v9.9.9"));
+    expect(markedFolder(first)).toBe("example_vault");
+  });
+
+  test("a new kit version alone is not drift: an upgrade that changes no template needs no render", async () => {
+    await cli([]);
+    expect((await cli(["--check"], "v9.9.10")).code).toBe(0);
+  });
+
+  test("render refuses an existing folder the marker doesn't name, and --check flags it", async () => {
+    mkdirSync(join(root, "windmill/f/example_vault"), { recursive: true });
+    writeFileSync(join(root, "windmill/f/example_vault/theirs.ts"), "x");
+    const r = await cli([]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("does not say meeting-kit rendered it");
+    expect(readFileSync(join(root, "windmill/f/example_vault/theirs.ts"), "utf8")).toBe("x");
+    expect(existsSync(join(root, "windmill/README.md"))).toBe(false);
+    expect((await cli(["--check"])).err).toContain("unmarked: f/example_vault/");
+  });
+
+  test("a README rendered before the marker counts as one, so an upgrade renders over its folder", async () => {
+    await cli([]);
+    const readme = join(root, "windmill/README.md");
+    writeFileSync(readme, readFileSync(readme, "utf8").split("\n").slice(1).join("\n"));
+    expect(markedFolder(readFileSync(readme, "utf8"))).toBe("example_vault");
+    const r = await cli([]);
+    expect(r.code, r.err).toBe(0);
+    expect(readFileSync(readme, "utf8").split("\n")[0]).toBe(marker("example_vault", "v9.9.9"));
+  });
+
+  test("a renamed windmill.folder: --check flags the old folder, and render removes it", async () => {
+    await cli([]);
+    const path = join(root, "meeting-kit.yaml");
+    writeFileSync(path, readFileSync(path, "utf8").replace("folder: example_vault", "folder: new_vault"));
+    const c = await cli(["--check"]);
+    expect(c.code).toBe(1);
+    expect(c.err).toContain("renamed: f/example_vault/ was rendered by meeting-kit, but windmill.folder is now new_vault");
+    const r = await cli([]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain("removed f/example_vault/agent/run.sh");
+    expect(existsSync(join(root, "windmill/f/example_vault/agent/run.sh"))).toBe(false);
+    expect(existsSync(join(root, "windmill/f/new_vault/agent/run.sh"))).toBe(true);
+    expect((await cli(["--check"])).code).toBe(0);
   });
 
   test("a bad config or argument exits 2 and says why", async () => {

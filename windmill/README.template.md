@@ -94,7 +94,9 @@ unserved), and the `webhook_secret` variable has to exist before the resource th
   `instructions`, `calendar`, `mcp.servers` and the agents' time zone:** merge to `main`. The next run after the
   checkout's next pull uses them; the calendar gate reads the checkout's `meeting-kit.yaml` too.
 - **Schedules (and their time zone), folder, mount, claude config dir, MCP key variable, webhook, model fallback:**
-  edit `meeting-kit.yaml`, run `meeting-kit render`, commit, merge. The host pushes the folder from the checkout. Never `wmill sync push` by hand.
+  edit `meeting-kit.yaml`, run `meeting-kit render`, commit, merge. A new `windmill.folder` moves the tree: render
+  removes the old folder it rendered (the first line of this README names it). `wmill.yaml` is not rendered: if its
+  `includes` name the folder, change them in the same commit. The host pushes the folder from the checkout. Never `wmill sync push` by hand.
 - **A schedule, flow or script itself:** change the kit's templates (the kit's `windmill/` directory), then
   upgrade the kit here and render.
 - **Try a run:** run `f/{{folder}}/agent/run` from the Windmill UI with `dry_run: 'true'`. It prints the prompt and
