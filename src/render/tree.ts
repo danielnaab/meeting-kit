@@ -1,6 +1,7 @@
 /**
- * A template tree, rendered into a consuming repository: the generic half of `meeting-kit render`, with nothing
- * meeting-specific in it, so another kit can render its own tree the same way.
+ * The kit's one template filler (`fill`), and a template tree rendered into a consuming repository: the generic half
+ * of `meeting-kit render`, with nothing meeting-specific in it. The runner fills the agents' instruction templates
+ * with the same `fill` (src/runner/instructions.ts).
  *
  *   template dir + values ──fill──► Map<relpath, content> ──writeTree──► <out>/ (owned paths only)
  *                                                          └──drift────► what differs from <out>/
@@ -37,7 +38,10 @@ export function fill(text: string, spec: TemplateSpec, where: string): string {
   const replace = spec.replace ?? [];
   const unknown = new Set<string>();
   for (const m of text.matchAll(PLACEHOLDER)) if (!Object.hasOwn(spec.values, m[1]!)) unknown.add(m[1]!);
-  if (unknown.size) throw new TemplateError(`${where}: unknown placeholder(s) ${[...unknown].join(", ")}`);
+  if (unknown.size) {
+    const known = Object.keys(spec.values).map((k) => `{{${k}}}`).join(", ");
+    throw new TemplateError(`${where}: unknown placeholder(s) ${[...unknown].map((k) => `{{${k}}}`).join(", ")}; known: ${known}`);
+  }
 
   const literal = replace.map(([from]) => escape(from));
   const pattern = new RegExp([PLACEHOLDER.source, ...literal].join("|"), "g");

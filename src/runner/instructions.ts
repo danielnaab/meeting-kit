@@ -2,11 +2,12 @@
  * An agent's system-prompt instructions: the kit's template, rendered with the consuming repository's
  * meeting-kit.yaml, plus that repository's own appendix for the agent, if it names one.
  *
- * The template language is deliberately tiny: `{{key}}` for the keys in PLACEHOLDERS, nothing else. An unknown key
- * or a stray `{{` is an error, so a typo in the kit never reaches a model as literal braces. The appendix is the
+ * The template language is the kit's one (src/render/tree.ts `fill`): `{{key}}` for the keys in PLACEHOLDERS, nothing
+ * else. An unknown key or a stray `{{` is an error, so a typo in the kit never reaches a model as literal braces. The appendix is the
  * repository's own Markdown and is appended as written, unrendered.
  */
 import type { MeetingKitConfig } from "../config/config.ts";
+import { fill, TemplateError } from "../render/tree.ts";
 
 export class InstructionsError extends Error {}
 
@@ -18,33 +19,15 @@ export const PLACEHOLDERS: Record<string, (c: MeetingKitConfig) => string> = {
   "calendar.id": (c) => c.calendar.id,
 };
 
-const PLACEHOLDER = /\{\{\s*([^{}]*?)\s*\}\}/g;
-
-/** The template with every `{{key}}` replaced. Throws InstructionsError on an unknown key or a leftover `{{`. */
+/** The template with every `{{key}}` filled (src/render/tree.ts `fill`). An unknown key or a stray `{{` throws. */
 export function renderTemplate(template: string, config: MeetingKitConfig): string {
-  let out = "";
-  let last = 0;
-  const literal = (text: string) => {
-    if (text.includes("{{")) {
-      const line = template.slice(0, template.indexOf("{{", last)).split("\n").length;
-      throw new InstructionsError(`instructions template: leftover "{{" on line ${line}`);
-    }
-    out += text;
-  };
-  for (const match of template.matchAll(PLACEHOLDER)) {
-    literal(template.slice(last, match.index));
-    const key = match[1]!;
-    const value = Object.hasOwn(PLACEHOLDERS, key) ? PLACEHOLDERS[key]! : undefined;
-    if (!value) {
-      throw new InstructionsError(
-        `instructions template: unknown placeholder {{${key}}}; known: ${Object.keys(PLACEHOLDERS).map((k) => `{{${k}}}`).join(", ")}`,
-      );
-    }
-    out += value(config);
-    last = match.index + match[0].length;
+  const values = Object.fromEntries(Object.entries(PLACEHOLDERS).map(([key, value]) => [key, value(config)]));
+  try {
+    return fill(template, { values }, "instructions template");
+  } catch (err) {
+    if (err instanceof TemplateError) throw new InstructionsError(err.message);
+    throw err;
   }
-  literal(template.slice(last));
-  return out;
 }
 
 export interface Appendix {

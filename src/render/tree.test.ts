@@ -24,7 +24,7 @@ describe("fill", () => {
   });
   test("an unknown placeholder throws, naming the file and every one", () => {
     expect(() => fill("{{zone}} {{nope}} {{ also-not }}", spec, "dir/file.ts")).toThrow(TemplateError);
-    expect(() => fill("{{zone}} {{nope}} {{ also-not }}", spec, "dir/file.ts")).toThrow(/dir\/file\.ts: unknown placeholder\(s\) nope, also-not/);
+    expect(() => fill("{{zone}} {{nope}} {{ also-not }}", spec, "dir/file.ts")).toThrow(/dir\/file\.ts: unknown placeholder\(s\) \{\{nope\}\}, \{\{also-not\}\}; known: \{\{zone\}\}/);
   });
   test("a stray {{ left after filling throws", () => {
     expect(() => fill("x {{ y", spec, "f")).toThrow(/leftover/);

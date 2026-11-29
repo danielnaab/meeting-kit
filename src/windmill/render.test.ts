@@ -130,7 +130,7 @@ describe("renderTree", () => {
     try {
       cpSync(KIT_WINDMILL, kit, { recursive: true });
       writeFileSync(join(kit, "f/meeting_kit/shared/bad.ts"), 'export const x = "{{no_such_value}}";\n');
-      expect(() => renderTree(example(), kit)).toThrow(/shared\/bad\.ts: unknown placeholder\(s\) no_such_value/);
+      expect(() => renderTree(example(), kit)).toThrow(/shared\/bad\.ts: unknown placeholder\(s\) \{\{no_such_value\}\}/);
     } finally {
       rmSync(kit, { recursive: true, force: true });
     }
