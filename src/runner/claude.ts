@@ -7,7 +7,7 @@
  * agent's servers keeps every other MCP server unloaded.
  */
 import type { AgentDefinition } from "../agents/types.ts";
-import type { McpServer } from "../config/config.ts";
+import type { McpServer, MeetingKitConfig } from "../config/config.ts";
 
 /** Always denied, whatever the agent lists. */
 export const DISALLOWED_TOOLS = ["Bash", "WebFetch", "WebSearch"];
@@ -61,6 +61,19 @@ export function mcpAllowedTools(servers: Record<string, McpServer>, keys: string
 
 export interface McpConfig {
   mcpServers: Record<string, unknown>;
+}
+
+/**
+ * claude's MCP config from meeting-kit.yaml `mcp`: every server, its key header as a reference
+ * (`${<mcp.apiKey.env>}`) that claude expands from its environment. The file holds no secret.
+ */
+export function mcpConfigFrom(config: MeetingKitConfig): McpConfig {
+  const { servers, apiKey } = config.mcp;
+  return {
+    mcpServers: Object.fromEntries(
+      Object.entries(servers).map(([name, s]) => [name, { type: "http", url: s.url, headers: { [apiKey.header]: `\${${apiKey.env}}` } }]),
+    ),
+  };
 }
 
 /**

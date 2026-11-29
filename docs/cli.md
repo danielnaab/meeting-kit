@@ -127,7 +127,9 @@ run fails before the model runs. A run that commits ends `committed`; the commit
 
 A recipe's words are fixed, so its inputs come from the environment when the flag is not given (an empty value is
 unset): `MEETING_KIT_MEETING` for `--meeting`, `MEETING_KIT_DRY_RUN` (`true` or `1`; `false` or `0`) for
-`--dry-run`, and `MEETING_KIT_MCP_CONFIG` for `--mcp-config` (under pot, `/run/pot/mcp.json`). Logs go to stderr. The last stdout line is a JSON
+`--dry-run`, and `MEETING_KIT_MCP_CONFIG` for `--mcp-config` (under pot, `/run/pot/mcp.json`). Without either, the
+runner writes claude's MCP config from `meeting-kit.yaml` `mcp`, the key header as a reference to `mcp.apiKey.env`.
+Without `--today`, today is the date in `meeting-kit.yaml` `timezone`. Logs go to stderr. The last stdout line is a JSON
 summary, `{agent, status, created, cost, output}`, plus `notices` and, for a failed run, `error`. `--dry-run`
 prints the prompt and the claude arguments, and calls no model.
 
@@ -136,7 +138,7 @@ Each agent takes only its own arguments:
 | Agent | Takes |
 |---|---|
 | `meeting-synthesis` | Neither: it finds the pending transcripts itself |
-| `meeting-triage` | `--input JSON`, optional: the calendar gate's day (the workday_start flow passes it) |
+| `meeting-triage` | `--input JSON`, optional: the calendar gate's day, a `meetings/1` listing (the workday_start flow passes it) |
 | `meeting-briefing` | `--meeting ID`, required: an ID from `meeting-kit meetings`. `--why TEXT`, optional: one line on why it gets a briefing. |
 
 For `--meeting` the runner reads the meeting from the calendar when the run starts, through the server and key

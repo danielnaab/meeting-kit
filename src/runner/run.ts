@@ -20,7 +20,7 @@ import { resolve } from "node:path";
 import type { AgentDefinition } from "../agents/types.ts";
 import type { MeetingKitConfig } from "../config/config.ts";
 import { calendarClient } from "../meetings/meetings.ts";
-import type { McpClient } from "../../windmill/f/meeting_kit/shared/mcp.ts";
+import type { McpClient } from "../meetings/mcp.ts";
 import { claudeModelRunner, fallbackFromEnv, type ModelRunner } from "./claude.ts";
 import { parseArgs, type RunOptions } from "./cli.ts";
 import { AGENT_DEFINITIONS, type Agents } from "./registry.ts";

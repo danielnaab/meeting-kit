@@ -14,8 +14,10 @@ export interface RunOptions {
   keep: boolean;
   /** The repository to clone; absent with --here. */
   remote?: string;
+  /** The MCP config file; absent, the runner builds it from meeting-kit.yaml `mcp`. */
   mcpConfigPath?: string;
-  today: string; // YYYY-MM-DD, local
+  /** YYYY-MM-DD; absent, today in meeting-kit.yaml `timezone`, read once the run has the config. */
+  today?: string;
   /**
    * --here: run in this checkout (the directory the command ran in), commit, and never push: under pot, a
    * `pot dispatch --recipe` clone, whose commits a host step checks (`meeting-kit write-scope`) and pushes.
@@ -32,11 +34,6 @@ export const USAGE = [
   "  (from the environment when not given: MEETING_KIT_MEETING, MEETING_KIT_DRY_RUN, MEETING_KIT_MCP_CONFIG, MEETING_KIT_REMOTE)",
 ].join("\n");
 
-export function localDate(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 /** A variable a recipe's caller sets; empty is unset. */
 function fromEnv(env: Record<string, string | undefined>, name: string): string | undefined {
   const value = env[name];
@@ -46,7 +43,6 @@ function fromEnv(env: Record<string, string | undefined>, name: string): string 
 export function parseArgs(
   argv: string[],
   env: Record<string, string | undefined>,
-  now = new Date(),
   cwd = process.cwd(),
 ): RunOptions {
   const positional: string[] = [];
@@ -84,8 +80,8 @@ export function parseArgs(
       throw new Error("--input is not valid JSON");
     }
   }
-  const today = values["--today"] ?? localDate(now);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error(`--today must be YYYY-MM-DD, not ${today}`);
+  const today = values["--today"];
+  if (today !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error(`--today must be YYYY-MM-DD, not ${today}`);
   const dryEnv = fromEnv(env, "MEETING_KIT_DRY_RUN");
   if (dryEnv !== undefined && !["true", "1", "false", "0"].includes(dryEnv)) {
     throw new Error(`MEETING_KIT_DRY_RUN is true, 1, false or 0, not ${dryEnv}`);

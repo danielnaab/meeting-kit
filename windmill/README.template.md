@@ -43,22 +43,21 @@ is missing.
 
 | Path under `f/{{folder}}/` | What it is |
 |---|---|
-| `agent/run.sh` | The one agent runner: `meeting-kit run <agent>` on the `agent` worker (90-minute limit) |
+| `agent/run.sh` | The one agent runner: `meeting-kit run <agent>` on the `agent` worker (90-minute limit); with `meetings`, the calendar gate (`meeting-kit meetings --json`) |
 | `meeting_synthesis/tick.flow/` + `tick.schedule.yaml` | Runs on `windmill.schedules.synthesis`: `meeting-synthesis`, then a `notify` step for its notices |
 | `meeting_synthesis/on_push.flow/` + `on_push.http_trigger.yaml` + `webhook_auth.resource.yaml` | Only with `windmill.webhook`: a signed push webhook that runs the tick when a push adds or changes a transcript |
 | `workday_start.flow/` + `workday_start.schedule.yaml` | Runs on `windmill.schedules.workdayStart`: calendar gate, `meeting-triage`, one `meeting-briefing --meeting <date>/<uid>` per chosen meeting, then `check` |
-| `meeting_briefing/calendar.ts` | The calendar gate's rule; its `Day` is meeting-triage's input. `meeting-kit meetings` and `run --meeting` apply the same rule |
-| `shared/mcp.ts`, `shared/windmill.ts` | A minimal MCP client, and the Windmill variables API, for the Bun steps (no npm dependencies) |
 | `shared/review.ts` | What the flows make of the runner's results: failures, notices, the alert |
 | `shared/push.ts` | Only with `windmill.webhook`: which pushes are worth a synthesis run |
 
 ## What a run does
 
 `agent/run.sh` reads its `f/{{folder}}/` variables, then drops every `WM_*` variable and keeps `claude` current on
-`/agent-home`. It writes an MCP config naming every server in `meeting-kit.yaml` `mcp.servers`, whose header holds
-`${{{api_key_env}}}` as a reference only, and runs `{{mount}}/.local/tools/bin/meeting-kit run <agent>` with
-`MEETING_KIT_REMOTE`, `MEETING_KIT_TOOLS`, `GIT_SSH_COMMAND`, `TZ` (`{{timezone}}`) and `CLAUDE_CONFIG_DIR` set. The
-runner makes its own clone of the repository, then runs `prepare`, the model, the scope checks, `finish`, the index
+`/agent-home`. It runs `{{mount}}/.local/tools/bin/meeting-kit run <agent>` with the MCP servers' key in
+`{{api_key_env}}`, and `MEETING_KIT_REMOTE`, `MEETING_KIT_TOOLS`, `GIT_SSH_COMMAND` and `CLAUDE_CONFIG_DIR` set. The
+runner makes its own clone of the repository and reads `meeting-kit.yaml` there: the time zone of "today", the MCP
+servers (it writes their config, the key header as a reference to `{{api_key_env}}`) and the identity. It then runs
+`prepare`, the model, the scope checks, `finish`, the index
 and checks (from `MEETING_KIT_TOOLS`, since the worker has no Nix), the commit (as `meeting-kit.yaml` `identity`)
 and the push. The runner's JSON summary becomes the job's result (`status`, `created`, `cost`, `output`, `notices`),
 with `commit` (the checkout's), `claude` and `wm_labels` added.
@@ -91,10 +90,11 @@ unserved), and the `webhook_secret` variable has to exist before the resource th
 
 ## Changing it
 
-- **The runner, the agents, their instructions, `meeting-kit.yaml` `owner`/`identity`/`instructions`:** merge to
-  `main`. The next run after the checkout's next pull uses them.
-- **Timezone, calendar, MCP servers, schedules, folder, mount, webhook:** edit `meeting-kit.yaml`, run
-  `meeting-kit render`, commit, merge. The host pushes the folder from the checkout. Never `wmill sync push` by hand.
+- **The runner, the agents, their instructions, and `meeting-kit.yaml`'s `owner`, `organization`, `identity`,
+  `instructions`, `calendar`, `mcp.servers` and the agents' time zone:** merge to `main`. The next run after the
+  checkout's next pull uses them; the calendar gate reads the checkout's `meeting-kit.yaml` too.
+- **Schedules (and their time zone), folder, mount, claude config dir, MCP key variable, webhook, model fallback:**
+  edit `meeting-kit.yaml`, run `meeting-kit render`, commit, merge. The host pushes the folder from the checkout. Never `wmill sync push` by hand.
 - **A schedule, flow or script itself:** change the kit's templates (the kit's `windmill/` directory), then
   upgrade the kit here and render.
 - **Try a run:** run `f/{{folder}}/agent/run` from the Windmill UI with `dry_run: 'true'`. It prints the prompt and

@@ -13,9 +13,9 @@ schema:
   properties:
     agent:
       type: string
-      description: Which meeting agent to run
+      description: Which meeting agent to run (meetings - the calendar gate's day, no agent)
       default: null
-      # The kit's agent list (meeting-kit's src/config/config.ts AGENTS), written in by
+      # The kit's agent list (meeting-kit's src/config/config.ts AGENTS) and `meetings`, written in by
       # `meeting-kit render` from a one-string placeholder list in the kit's template.
       enum: ["{{agent_enum}}"]
       originalType: enum

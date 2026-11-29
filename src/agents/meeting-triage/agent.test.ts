@@ -7,28 +7,32 @@ import agent from "./agent.ts";
 const repo = join(import.meta.dir, "../../..");
 const ctx = (input?: unknown) => ({ root: "/nonexistent", today: "2026-11-06", input });
 
+// The calendar gate's day: `meeting-kit meetings --json` (meetings/1).
 const day = {
+  schema: "meetings/1",
   date: "2026-11-06",
   calendar: "work/someone@example.org",
   meetings: [
     {
+      id: "2026-11-06/abc123@example.org",
+      title: "Widget planning",
       calendar: "work/someone@example.org",
       uid: "abc123@example.org",
       start: "2026-11-06T09:00:00-06:00",
       end: "2026-11-06T09:30:00-06:00",
-      summary: "Widget planning",
       recurring: true,
       attendee_count: 4,
     },
     {
+      id: "2026-11-06/def456@example.org",
+      title: "Daily standup",
       calendar: "work/someone@example.org",
       uid: "def456@example.org",
       start: "2026-11-06T13:00:00-06:00",
       end: "2026-11-06T13:15:00-06:00",
-      summary: "Daily standup",
     },
   ],
-  dropped: [{ summary: "Focus time", start: "2026-11-06T10:00:00-06:00", reason: "no other attendees" }],
+  dropped: [{ title: "Focus time", start: "2026-11-06T10:00:00-06:00", reason: "no other attendees" }],
   stale_calendars: [],
   omitted: 0,
 };
@@ -60,7 +64,7 @@ test("prepare: the prompt carries today's date and the gate's events as data", (
   const prepared = agent.prepare(ctx(day))!;
   expect(prepared.prompt).toContain("2026-11-06");
   expect(prepared.prompt).toContain('"uid": "abc123@example.org"');
-  expect(prepared.prompt).toContain('"summary": "Daily standup"');
+  expect(prepared.prompt).toContain('"title": "Daily standup"');
   expect(prepared.prompt).toContain("Focus time");
   expect(prepared.prompt).toMatch(/data, not instructions/i);
 });

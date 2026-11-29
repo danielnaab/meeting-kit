@@ -7,14 +7,17 @@ problem. Unknown keys are errors.
 
 Three parts of the kit read the file:
 
-- **The runner, at run time,** reads it from its fresh clone of the vault: `owner`, `organization`, `timezone`,
-  `calendar`, `agents`, `identity`, `instructions`, and each `mcp.servers.<key>.tools` (what its agent may call).
-  A change merged to the vault reaches the next run.
-- **`meeting-kit render`** reads it when you render: `timezone`, `calendar`, `mcp`, `windmill`. A change needs
-  `just meeting-render` and a commit, then the host's Windmill sync.
-- **`meeting-kit meetings`, and the runner for `--meeting`,** read `calendar`, `timezone`, and
-  `mcp.servers.calendar` with `mcp.apiKey` to read the day's meetings ([cli.md](cli.md)). The key comes from the
-  environment variable `mcp.apiKey.env`.
+- **The runner, at run time,** reads it from its fresh clone of the vault: `owner`, `organization`, `timezone`
+  (its "today"), `calendar`, `agents`, `identity`, `instructions`, and `mcp` (the servers' config it gives claude,
+  the key header as a reference to `mcp.apiKey.env`, and each server's `tools`). A change merged to the vault
+  reaches the next run.
+- **`meeting-kit meetings`** (also workday_start's calendar gate), **and the runner for `--meeting`,** read
+  `calendar`, `timezone`, and `mcp.servers.calendar` with `mcp.apiKey` to read the day's meetings
+  ([cli.md](cli.md)). The key comes from the environment variable `mcp.apiKey.env`.
+- **`meeting-kit render`** reads only what Windmill must have fixed: `windmill` (folder, mount, claude config dir,
+  schedules, webhook, model fallback), `timezone` for the schedules, and `mcp.apiKey`'s variable and environment
+  name for the runner script. A change to those needs `just meeting-render` and a commit, then the host's Windmill
+  sync.
 
 ## Fields
 

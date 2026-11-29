@@ -1,6 +1,6 @@
 /**
  * meeting-triage: of today's meetings on the owner's calendar (meeting-kit.yaml `calendar`), which deserve a
- * briefing. Step 2 of the weekday workday-start flow; the input is the calendar gate's day (windmill meeting_briefing/calendar.ts `Day`), the
+ * briefing. Step 2 of the weekday workday-start flow; the input is the calendar gate's day (`meeting-kit meetings --json`, meetings/1), the
  * answer is structured output the flow loops over (one meeting-briefing run per chosen meeting). Writes nothing.
  */
 import type { AgentDefinition, PrepareContext } from "../types.ts";

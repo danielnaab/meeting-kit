@@ -5,10 +5,13 @@
 #
 # f/meeting_kit/agent/run is the one agent runner the flows share: a flow step calls it with an agent name. It is the
 # Windmill adapter for `meeting-kit run`, and nothing more: it gives the runner what it needs (the mounted checkout of
-# the repository and its tools, the remote and a key that can clone and push it, the MCP config, the Claude token, the
-# owner's time zone), then reports the runner's summary as this job's result. What an agent does, its tools, its write
-# scope, the checks, the commit (and its author) and the push are all the runner's, read from the repository at run
-# time.
+# the repository and its tools, the remote and a key that can clone and push it, the MCP servers' key, the Claude
+# token), then reports the runner's summary as this job's result. What an agent does, its MCP servers and tools, its
+# write scope, the owner's time zone, the checks, the commit (and its author) and the push are all the runner's, read
+# from the repository's meeting-kit.yaml at run time.
+#
+# `meetings` in place of an agent is workday_start's calendar gate: `meeting-kit meetings --json` on the mounted
+# checkout's config, with the MCP servers' key and nothing else; its meetings/1 listing is the job's result.
 #
 # Windmill reads the arguments from the five assignments below, and passes each as a string. `meeting` and `why` are
 # meeting-briefing's --meeting (an ID from `meeting-kit meetings`) and --why; `input` is meeting-triage's --input (the
@@ -27,9 +30,6 @@ case "$agent" in ''|*[!a-z-]*)
   echo "agent must be a runner agent name, not '$agent'" >&2; exit 2 ;; esac
 case "$dry_run" in true|false) ;; *)
   echo "dry_run must be true or false, not '$dry_run'" >&2; exit 2 ;; esac
-
-# The agents write to "today" in the owner's time (the runner's --today default), and the schedules fire in it too.
-export TZ="{{timezone}}"
 
 # --- the runner and its tools: the host's checkout, mounted read-only ------------------------------------------------
 #
@@ -63,15 +63,29 @@ var() {
 job_dir="$PWD"
 umask 077
 trap 'rm -f "$job_dir/deploy_key"' EXIT
-var repo_deploy_key >"$job_dir/deploy_key"
-var known_hosts >"$job_dir/known_hosts"
-repo_url="$(var repo_url)"
 # The MCP servers' key, in the environment variable the MCP config names. Read by plain assignment, so a failed read
 # stops the job (set -e); printf is a builtin, so the value is in no argument list.
 api_key_env="{{api_key_env}}"
 api_key="$(var "{{api_key_variable}}")"
 printf -v "$api_key_env" '%s' "$api_key"
 unset api_key
+
+# --- the calendar gate: the day's meetings, then done --------------------------------------------------------------
+#
+# It needs only the MCP servers' key: no deploy key, no Claude token, no clone.
+if [ "$agent" = meetings ]; then
+  for name in "${!WM_@}" BASE_INTERNAL_URL BASE_URL; do unset "$name"; done
+  unset -f var
+  export "${api_key_env?}"
+  "$tools/meeting-kit" meetings --json --root "$code" >"$job_dir/meetings.json"
+  jq -e '.schema == "meetings/1"' "$job_dir/meetings.json" >/dev/null
+  cp "$job_dir/meetings.json" result.json
+  exit 0
+fi
+
+var repo_deploy_key >"$job_dir/deploy_key"
+var known_hosts >"$job_dir/known_hosts"
+repo_url="$(var repo_url)"
 CLAUDE_CODE_OAUTH_TOKEN="$(var claude_oauth_token)"
 # The model fallback (meeting-kit.yaml windmill.modelFallback): a gateway the runner reruns the model on when the
 # account hits its usage limit. Optional twice over: without the config nothing is read, and a missing variable only
@@ -130,14 +144,6 @@ export GIT_SSH_COMMAND="ssh -i $job_dir/deploy_key -o IdentitiesOnly=yes -o User
 commit="$(git -c safe.directory="$code" -C "$code" rev-parse --short HEAD)"
 echo "checkout $commit" >&2
 
-# --- the MCP config: the servers the agents may be given, the key by reference ----------------------------------------
-#
-# claude expands the ${...} header values from its environment; the file holds no secret. The runner narrows it to
-# the agent's own servers.
-cat >"$job_dir/mcp.json" <<'EOF'
-{{mcp_servers_json}}
-EOF
-
 # --- run ------------------------------------------------------------------------------------------------------------
 #
 # A stray ANTHROPIC_API_KEY would win over the OAuth token in -p mode and bill the API instead of the subscription; a
@@ -148,7 +154,8 @@ for name in MEETING_KIT_FALLBACK_BASE_URL MEETING_KIT_FALLBACK_TOKEN MEETING_KIT
   if [ -n "${!name:-}" ]; then export "${name?}"; else unset "$name"; fi
 done
 export MEETING_KIT_REMOTE="$repo_url"
-args=(run "$agent" --mcp-config "$job_dir/mcp.json")
+# The MCP config is the runner's: it builds it from meeting-kit.yaml in its clone, the key header by reference.
+args=(run "$agent")
 [ "$dry_run" = true ] && args+=(--dry-run)
 [ -n "$meeting" ] && args+=(--meeting "$meeting")
 [ -n "$why" ] && args+=(--why "$why")

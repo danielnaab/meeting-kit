@@ -129,7 +129,8 @@ describe("run.sh", () => {
     const r = await run(["meeting-synthesis"]);
     expect(r.code, r.stderr).toBe(0);
     const args = readFileSync(join(dir, "runner.args"), "utf8").trim().split("\n");
-    expect(args).toEqual(["run", "meeting-synthesis", "--mcp-config", join(job, "mcp.json")]);
+    // No MCP config file and no TZ: the runner builds both from meeting-kit.yaml in its clone.
+    expect(args).toEqual(["run", "meeting-synthesis"]);
     // The commit comes from the checkout; the job clones nothing itself (the runner makes its own clone of the vault).
     const git = readFileSync(join(dir, "git.log"), "utf8");
     expect(git).toContain(`-C ${checkout} rev-parse --short HEAD`);
@@ -146,7 +147,7 @@ describe("run.sh", () => {
     expect(env.MEETING_KIT_REMOTE).toBe(VARIABLES.repo_url);
     expect(env[API_KEY_ENV]).toBe(VARIABLES[config.mcp.apiKey.variable]);
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe(VARIABLES.claude_oauth_token);
-    expect(env.TZ).toBe(config.timezone);
+    expect(env.TZ).toBeUndefined();
     expect(env.HOME).toBe(home);
     expect(env.CLAUDE_CONFIG_DIR).toBe(join(home, config.windmill.claudeConfigDir));
     // The commit's author is the runner's (meeting-kit.yaml identity), not this script's.
@@ -205,18 +206,31 @@ describe("run.sh", () => {
     expect(existsSync(join(job, "deploy_key"))).toBe(false);
   });
 
-  test("the MCP config names the configured servers and holds no secret, only a reference", async () => {
-    fakeRunner(ok);
-    await run(["meeting-briefing", "2026-11-09/u1@example.org"]);
-    const text = readFileSync(join(dir, "mcp.json"), "utf8");
-    expect(text).not.toContain(VARIABLES[config.mcp.apiKey.variable]);
-    const mcp = JSON.parse(text);
-    expect(Object.keys(mcp.mcpServers).sort()).toEqual(Object.keys(config.mcp.servers).sort());
-    for (const [name, server] of Object.entries<any>(mcp.mcpServers)) {
-      expect(server.type).toBe("http");
-      expect(server.url).toBe(config.mcp.servers[name]!.url);
-      expect(server.headers).toEqual({ [config.mcp.apiKey.header]: `\${${API_KEY_ENV}}` });
-    }
+  test("meetings is the calendar gate: the day's listing is the result, with the MCP key and nothing else", async () => {
+    const listing = { schema: "meetings/1", date: "2026-11-09", calendar: "work/x", meetings: [], dropped: [], stale_calendars: [], omitted: 0 };
+    stub(join(tools, "meeting-kit"), `
+printf '%s\\n' "$@" > "${dir}/runner.args"
+env > "${dir}/runner.env"
+printf '%s\\n' '${JSON.stringify(listing)}'`);
+    const r = await run(["meetings"]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(readFileSync(join(dir, "runner.args"), "utf8").trim().split("\n")).toEqual(["meetings", "--json", "--root", checkout]);
+    expect(JSON.parse(readFileSync(join(job, "result.json"), "utf8"))).toEqual(listing);
+    const env = readEnv();
+    expect(env[API_KEY_ENV]).toBe(VARIABLES[config.mcp.apiKey.variable]);
+    for (const name of ["WM_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "MEETING_KIT_REMOTE", "GIT_SSH_COMMAND"]) expect(env[name], name).toBeUndefined();
+    // Only the MCP key was read: no deploy key, no Claude token, no claude install.
+    expect(readFileSync(join(dir, "curl.log"), "utf8").trim().split("\n")).toHaveLength(1);
+    expect(existsSync(join(job, "deploy_key"))).toBe(false);
+    expect(existsSync(join(dir, "claude.log"))).toBe(false);
+  });
+
+  test("a calendar gate that can't read the calendar fails the job", async () => {
+    stub(join(tools, "meeting-kit"), `echo "cannot read the calendar" >&2; exit 1`);
+    const r = await run(["meetings"]);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain("cannot read the calendar");
+    expect(existsSync(join(job, "result.json"))).toBe(false);
   });
 
   test("passes the meeting, the why and dry_run through", async () => {
@@ -225,7 +239,7 @@ describe("run.sh", () => {
     expect(r.code, r.stderr).toBe(0);
     const args = readFileSync(join(dir, "runner.args"), "utf8").trim().split("\n");
     expect(args.slice(1)).toEqual([
-      "meeting-briefing", "--mcp-config", join(job, "mcp.json"), "--dry-run",
+      "meeting-briefing", "--dry-run",
       "--meeting", "2026-11-09/u1@example.org", "--why", "Open items, last time",
     ]);
     // The dry run's prompt goes to the job log, not into the result.

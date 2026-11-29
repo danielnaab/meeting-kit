@@ -44,17 +44,12 @@ const RESERVED_ENV = /^(PATH|HOME|TZ|SHELL|IFS|USER|LANG|BASH.*|LD_.*|WM_.*|BASE
 export function templateValues(config: MeetingKitConfig): Record<string, string> {
   const errors: string[] = [];
   const { mcp, windmill } = config;
-  const calendarServer = mcp.servers.calendar;
-  if (!calendarServer) errors.push("mcp.servers.calendar: the workday_start calendar gate needs a calendar server");
   if (!/^[A-Za-z0-9-]+$/.test(mcp.apiKey.header)) errors.push("mcp.apiKey.header: must be an HTTP header name");
   if (RESERVED_ENV.test(mcp.apiKey.env)) errors.push(`mcp.apiKey.env: ${mcp.apiKey.env} is set by the runner script itself; pick another name`);
 
   const plain: [string, string, string][] = [
     ["folder", windmill.folder, "windmill.folder"],
     ["timezone", config.timezone, "timezone"],
-    ["calendar_id", config.calendar.id, "calendar.id"],
-    ["calendar_tool", config.calendar.tool, "calendar.tool"],
-    ["calendar_mcp_url", calendarServer?.url ?? "", "mcp.servers.calendar.url"],
     ["schedule_synthesis", windmill.schedules.synthesis, "windmill.schedules.synthesis"],
     ["schedule_workday_start", windmill.schedules.workdayStart, "windmill.schedules.workdayStart"],
     ["mount", windmill.mount, "windmill.mount"],
@@ -74,15 +69,10 @@ export function templateValues(config: MeetingKitConfig): Record<string, string>
   for (const [, value, key] of plain) if (!PLAIN.test(value)) errors.push(`${key}: must not contain quotes, backslashes, $, backticks, braces or newlines`);
   if (errors.length) throw new ConfigError(`meeting-kit.yaml can't be rendered:\n  ${errors.join("\n  ")}`);
 
-  // claude's MCP config: every server, the key header as a reference claude expands from its environment. It goes
-  // into a quoted heredoc in run.sh, so it is the one value that may hold quotes and `$`.
-  const servers = Object.fromEntries(Object.entries(mcp.servers).map(([name, s]) => [
-    name, { type: "http", url: s.url, headers: { [mcp.apiKey.header]: `\${${mcp.apiKey.env}}` } },
-  ]));
   return {
     ...Object.fromEntries(plain.map(([name, value]) => [name, value])),
-    agent_enum: agentEnum(AGENTS),
-    mcp_servers_json: JSON.stringify({ mcpServers: servers }, null, 2),
+    // `meetings` runs the calendar gate (run.sh), not an agent.
+    agent_enum: agentEnum([...AGENTS, "meetings"]),
   };
 }
 
