@@ -17,8 +17,7 @@ existing file stays valid. The rendered `agent/run.sh` changes.
   scoped run: clone, model, scope, finish, checks, commit, push with replay.
 - **The runner owns the checks list (C5).** It reports missing check programs (`nb-index`, `check-kb`,
   `check-tasks`, from notebook-kit v2.0.0 or later) before the model runs (a dry run needs none), instead of failing
-  after it. The
-  rendered `agent/run.sh` checks only for the runner.
+  after it. The rendered `agent/run.sh` checks only for the runner.
 - **Smaller items (C6).** A daily note's missing section goes after the kit's sections (`Meeting Summaries`, `Work`)
   in the order of the vault's `templates/daily.md`, instead of a fixed list. `agent/run.sh` has one backstop time
   limit (95 minutes) instead of one per agent name. `nix/package.nix` asserts bun 1.2.21 or later with a clear
