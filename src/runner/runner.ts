@@ -1,10 +1,10 @@
 /**
- * One run of one meeting agent: fresh clone, config, prepare, model, scope check, finish, index and checks, commit,
+ * One run of one meeting agent: fresh clone, settings, prepare, model, scope check, finish, index and checks, commit,
  * push.
  *
- * The repository's meeting-kit.yaml is read from the first clone, so a config change reaches the next run with the
- * content at the same commit: it decides whether the agent runs here at all, who commits, and how the kit's
- * instruction template is rendered and which local appendix follows it.
+ * What the run takes from the repository (whether the agent runs here at all, who commits, today, the instructions,
+ * the MCP servers and tools, the meeting) comes from the `settings` dependency, read from the first clone
+ * (./settings.ts): the runner itself reads no config.
  *
  * Nothing reaches the remote unless every change is inside the agent's write scope and every check passed. A push
  * the remote rejects (another writer got there first) is retried on a fresh clone by replaying the run's
@@ -16,19 +16,15 @@
  * changes and a fallback's reset discards nothing else. The commit stays there, for a host step to check
  * (`meeting-kit write-scope`) and push.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentDefinition, RunMeeting } from "../agents/types.ts";
-import { type AgentName, loadConfig, type MeetingKitConfig } from "../config/config.ts";
-import { todayIn } from "../meetings/calendar.ts";
-import { CalendarSetupError, calendarClient, findMeeting, MeetingNotFound } from "../meetings/meetings.ts";
-import type { McpClient } from "../meetings/mcp.ts";
-import { buildClaudeArgs, filterMcpConfig, mcpAllowedTools, mcpConfigFrom, type ModelRunner } from "./claude.ts";
+import { buildClaudeArgs, type ModelRunner } from "./claude.ts";
 import type { RunOptions } from "./cli.ts";
 import { clone, commitAll, exec, type Identity, push, status } from "./git.ts";
-import { composeInstructions } from "./instructions.ts";
 import { agentNamed, type Agents } from "./registry.ts";
+import type { RunSettings, Settings } from "./settings.ts";
 import { checkFinishChanges, checkModelChanges } from "./scope.ts";
 
 export type RunStatus = "nothing-to-do" | "pushed" | "committed" | "no-changes" | "failed" | "dry-run";
@@ -63,6 +59,21 @@ export function defaultChecks(toolsDir?: string): string[][] {
   return CHECK_PROGRAMS.map((name) => [join(toolsDir, name)]);
 }
 
+/** The checks whose program is not there: a path that isn't an executable file, or a name not on PATH. */
+export function missingChecks(checks: string[][]): string[] {
+  return checks
+    .map((cmd) => cmd[0]!)
+    .filter((program) => {
+      if (!program.includes("/")) return Bun.which(program) === null;
+      try {
+        accessSync(program, constants.X_OK);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+}
+
 export const MAX_PUSH_ATTEMPTS = 3;
 
 export interface RunnerDeps {
@@ -84,10 +95,8 @@ export interface RunnerDeps {
   log?: (line: string) => void;
   /** Dry-run output (stdout). */
   print?: (text: string) => void;
-  /** The calendar server's client, for --meeting. Defaults to the config's calendar server and process.env's key. */
-  calendar?: (config: MeetingKitConfig) => McpClient;
-  /** For "today" when the run is given no --today: defaults to the clock. */
-  now?: () => Date;
+  /** What the run takes from the repository, read from its first clone (./settings.ts meetingKitSettings). */
+  settings: Settings;
 }
 
 class RunFailure extends Error {}
@@ -119,19 +128,14 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
   try {
     const agent = agentNamed(deps.agents, opts.agent);
     const first = opts.here === undefined ? await freshClone() : await checkoutHere(opts.here, log);
-    const config = readConfig(first.root);
-    // "Today" is the owner's, in meeting-kit.yaml's timezone, unless the caller fixed it.
-    const today = opts.today ?? todayIn(config.timezone, deps.now?.());
-    const run = { ...opts, today };
-    if (!(config.agents as string[]).includes(opts.agent)) {
-      throw new RunFailure(`${opts.agent} is not enabled in meeting-kit.yaml (agents: ${config.agents.join(", ") || "none"})`);
+    let settings: RunSettings;
+    try {
+      settings = await deps.settings({ agent, opts, root: first.root, codeRoot: deps.codeRoot, log });
+    } catch (err) {
+      throw new RunFailure((err as Error).message);
     }
-    const instructions = composeInstructions(
-      readRepoFile(deps.codeRoot, agent.instructions, "instructions"),
-      config,
-      readAppendix(first.root, config.instructions[opts.agent as AgentName]),
-    );
-    const meeting = opts.meeting === undefined ? undefined : await resolveMeeting(opts, config, deps, log);
+    const { today, instructions, meeting, identity } = settings;
+    const run = { ...opts, today };
     const prepared = agent.prepare({ root: first.root, today, meeting, input: opts.input });
     if (prepared === null) {
       log("nothing to do");
@@ -139,16 +143,21 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
       return summary;
     }
 
-    // The servers from meeting-kit.yaml (in the clone), unless the caller gave a config file.
-    const mcp = readMcpConfig(opts.mcpConfigPath) ?? mcpConfigFrom(config);
-    writeFileSync(mcpConfigPath, JSON.stringify(filterMcpConfig(mcp, agent.mcpServers)), {
+    // The checks run after the model; a missing one would fail the run only then, after its cost. A dry run runs none.
+    const missing = opts.dryRun ? [] : missingChecks(checks);
+    if (missing.length) {
+      throw new RunFailure(
+        `missing check program(s): ${missing.join(", ")}. The repository's tools provide ${CHECK_PROGRAMS.join(", ")} (notebook-kit v2.0.0 or later); on Windmill the host builds them into the checkout's .local/tools`,
+      );
+    }
+    writeFileSync(mcpConfigPath, JSON.stringify(settings.mcp), {
       mode: 0o600,
     });
     const args = buildClaudeArgs({
       prompt: prepared.prompt,
       instructions,
       model: agent.model,
-      tools: [...agent.tools, ...mcpAllowedTools(config.mcp.servers, agent.mcpServers)],
+      tools: [...agent.tools, ...settings.mcpTools],
       mcpConfigPath,
       schema: agent.schema === undefined ? undefined : readRepoFile(deps.codeRoot, agent.schema, "schema"),
     });
@@ -187,7 +196,7 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
         target = await freshClone();
         replayCreated(target.root, outcome.files);
       }
-      const { committed, notices } = await finishAndCommit(agent, run, meeting, config.identity, target.root, created, outcome.output, checks, log);
+      const { committed, notices } = await finishAndCommit(agent, run, meeting, identity, target.root, created, outcome.output, checks, log);
       if (notices.length > 0) summary.notices = notices;
       if (!committed) {
         log("no changes; nothing to commit");
@@ -301,58 +310,11 @@ export function commitMessage(agent: string, created: string[]): string {
   return `${subject}\n\nCreated:\n${created.map((c) => `- ${c}`).join("\n")}\n`;
 }
 
-/** --meeting, read from the calendar now: the meeting the ID names, with --why. */
-async function resolveMeeting(
-  opts: RunOptions,
-  config: MeetingKitConfig,
-  deps: RunnerDeps,
-  log: (line: string) => void,
-): Promise<RunMeeting> {
-  let found;
-  try {
-    const client = (deps.calendar ?? ((c) => calendarClient(c, process.env)))(config);
-    found = await findMeeting(client, config, opts.meeting!);
-  } catch (err) {
-    if (err instanceof MeetingNotFound || err instanceof CalendarSetupError) throw new RunFailure(err.message);
-    throw new RunFailure(`cannot read meeting ${opts.meeting} from the calendar ${config.calendar.id}: ${(err as Error).message}`);
-  }
-  log(`meeting ${found.id}: ${found.title} at ${found.start}`);
-  return opts.why === undefined ? found : { ...found, why: opts.why };
-}
-
-function readMcpConfig(path: string | undefined): unknown {
-  if (path === undefined) return undefined;
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch (err) {
-    // Never echo the file: it may hold credentials.
-    throw new RunFailure(`cannot read the MCP config at ${path}: ${err instanceof SyntaxError ? "not valid JSON" : (err as Error).message}`);
-  }
-}
-
 function readRepoFile(root: string, path: string, what: string): string {
   try {
     return readFileSync(join(root, path), "utf8");
   } catch {
     throw new RunFailure(`the agent's ${what} file ${path} is missing from the runner's checkout`);
-  }
-}
-
-function readConfig(root: string): MeetingKitConfig {
-  try {
-    return loadConfig(root);
-  } catch (err) {
-    throw new RunFailure((err as Error).message);
-  }
-}
-
-/** The repository's appendix to the agent's instructions, if meeting-kit.yaml names one; it must exist. */
-function readAppendix(root: string, path: string | undefined): { path: string; text: string } | undefined {
-  if (path === undefined) return undefined;
-  try {
-    return { path, text: readFileSync(join(root, path), "utf8") };
-  } catch {
-    throw new RunFailure(`meeting-kit.yaml names ${path} as instructions for this agent, but it is missing from the repository`);
   }
 }
 

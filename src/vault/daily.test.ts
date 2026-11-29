@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { appendDaily, dailyPath, parseDailyArgs, renderTemplateDate } from "./daily.ts";
+import { appendDaily, dailyPath, parseDailyArgs, renderTemplateDate, sectionOrder } from "./daily.ts";
 
 // Synthetic fixtures only.
 let root: string;
@@ -58,7 +58,8 @@ test("an empty section gets the line after its heading", () => {
   expect(read("records/daily/2026-11/2026-11-05.md")).toBe("## Work\n\n- w\n\n## Other\n\n- o\n");
 });
 
-test("a new section goes in the daily order: Meeting Summaries, Work, Activity, Lookups, Agent sessions", () => {
+test("a new section goes in the daily order: Meeting Summaries, Work, then the template's (Activity, Lookups, Agent sessions)", () => {
+  write("templates/daily.md", "Daily {{date}}.\n\n## Activity\n\n## Lookups\n\n## Agent sessions\n");
   write("records/daily/2026-11/2026-11-05.md", "intro\n\n## Activity\n\n- a\n\n## Agent sessions\n\n- s\n");
   appendDaily(root, "2026-11-05", "Work", "- w");
   appendDaily(root, "2026-11-05", "Meeting Summaries", "- m");
@@ -75,4 +76,14 @@ test("parseDailyArgs takes a list line as the line, not an option", () => {
   });
   expect(parseDailyArgs(["--root", "/r", "--section", "Agent sessions", "--date", "2026-11-05", "plain"]).line).toBe("plain");
   expect(() => parseDailyArgs(["--date", "2026-11-05", "- x"])).toThrow(/usage/);
+});
+
+test("the section order is the kit's sections, then the vault template's", () => {
+  expect(sectionOrder("# x\n\n## Activity\n\n## Lookups\n\n## Work\n")).toEqual(["Meeting Summaries", "Work", "Activity", "Lookups"]);
+  // A section the template has (Lookups) goes after the kit's own and before what follows it in the template.
+  write("templates/daily.md", "Daily {{date}}.\n\n## Activity\n\n## Lookups\n\n## Agent sessions\n");
+  write(dailyPath("2026-11-05"), "Daily.\n\n## Agent sessions\n\n- s\n");
+  appendDaily(root, "2026-11-05", "Lookups", "- l");
+  appendDaily(root, "2026-11-05", "Work", "- w");
+  expect(read(dailyPath("2026-11-05"))).toBe("Daily.\n\n## Work\n\n- w\n\n## Lookups\n\n- l\n\n## Agent sessions\n\n- s\n");
 });

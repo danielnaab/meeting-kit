@@ -131,7 +131,8 @@ export function parseConfig(raw: unknown, source = CONFIG_FILE): MeetingKitConfi
   const calendar = r.obj(top.calendar, `${source}.calendar`, ["id", "tool"]);
   const mcp = r.obj(top.mcp, `${source}.mcp`, ["servers", "apiKey"]);
   const servers = r.obj(mcp.servers, `${source}.mcp.servers`, Object.keys(isObj(mcp.servers) ? mcp.servers : {}));
-  const apiKey = r.obj(mcp.apiKey, `${source}.mcp.apiKey`, ["header", "variable", "env"]);
+  // One value in use each, so each has a default (a field is required only once a second value exists).
+  const apiKey = mcp.apiKey === undefined ? {} : r.obj(mcp.apiKey, `${source}.mcp.apiKey`, ["header", "variable", "env"]);
   const wm = r.obj(top.windmill, `${source}.windmill`, ["folder", "mount", "claudeConfigDir", "schedules", "webhook", "modelFallback"]);
   const schedules = r.obj(wm.schedules, `${source}.windmill.schedules`, ["synthesis", "workdayStart"]);
 
@@ -207,15 +208,19 @@ export function parseConfig(raw: unknown, source = CONFIG_FILE): MeetingKitConfi
     mcp: {
       servers: serverMap,
       apiKey: {
-        header: r.str(apiKey, "header", `${source}.mcp.apiKey`),
-        variable: r.str(apiKey, "variable", `${source}.mcp.apiKey`, { pattern: /^[a-z0-9_]+$/, hint: "must be a variable name under the folder, [a-z0-9_]" }),
-        env: r.str(apiKey, "env", `${source}.mcp.apiKey`, { pattern: /^[A-Z][A-Z0-9_]*$/, hint: "must be an environment variable name" }),
+        header: r.str(apiKey, "header", `${source}.mcp.apiKey`, { fallback: "X-API-Key" }),
+        variable: r.str(apiKey, "variable", `${source}.mcp.apiKey`, { pattern: /^[a-z0-9_]+$/, hint: "must be a variable name under the folder, [a-z0-9_]", fallback: "mcp_api_key" }),
+        env: r.str(apiKey, "env", `${source}.mcp.apiKey`, { pattern: /^[A-Z][A-Z0-9_]*$/, hint: "must be an environment variable name", fallback: "MCP_API_KEY" }),
       },
     },
     windmill: {
       folder: r.str(wm, "folder", `${source}.windmill`, { pattern: /^[a-z0-9_]+$/, hint: "must be a Windmill folder name, [a-z0-9_]" }),
       mount: r.str(wm, "mount", `${source}.windmill`, { pattern: /^\/\S+$/, hint: "must be an absolute path" }),
-      claudeConfigDir: r.str(wm, "claudeConfigDir", `${source}.windmill`, { pattern: /^[\w.-]+$/, hint: "must be a directory name" }),
+      claudeConfigDir: r.str(wm, "claudeConfigDir", `${source}.windmill`, {
+        pattern: /^[\w.-]+$/,
+        hint: "must be a directory name",
+        fallback: `.claude-${typeof wm.folder === "string" ? wm.folder.replaceAll("_", "-") : "meeting-kit"}`,
+      }),
       schedules: {
         synthesis: r.str(schedules, "synthesis", `${source}.windmill.schedules`, { pattern: CRON6, hint: "must be a six-field cron expression" }),
         workdayStart: r.str(schedules, "workdayStart", `${source}.windmill.schedules`, { pattern: CRON6, hint: "must be a six-field cron expression" }),

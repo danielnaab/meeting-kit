@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.12.0 - 2026-11-28
+
+The rest of the review's code and config items (C2, C4, C5, C6). `meeting-kit.yaml` stays `version: 2`, and every
+existing file stays valid. The rendered `agent/run.sh` changes.
+
+### Changed
+
+- **Defaults for one-value fields (C2).** `mcp.apiKey.header`, `.env` and `.variable` default to `X-API-Key`,
+  `MCP_API_KEY` and `mcp_api_key`, and `windmill.claudeConfigDir` to `.claude-<folder>` (underscores as hyphens).
+  docs/config.md states the rule: a field is added once a second value is in use, and `version` changes only with a
+  breaking release.
+- **The runner reads no config itself (C4).** What a run takes from the repository (whether the agent is enabled,
+  identity, today, instructions and appendix, MCP config and tools, the meeting) comes through its `settings`
+  dependency, `src/runner/settings.ts` `meetingKitSettings`, read from the run's clone. `runner.ts` is the generic
+  scoped run: clone, model, scope, finish, checks, commit, push with replay.
+- **The runner owns the checks list (C5).** It reports missing check programs (`nb-index`, `check-kb`,
+  `check-tasks`, from notebook-kit v2.0.0 or later) before the model runs (a dry run needs none), instead of failing
+  after it. The rendered `agent/run.sh` checks only for the runner.
+- **Smaller items (C6).** A daily note's missing section goes after the kit's sections (`Meeting Summaries`, `Work`)
+  in the order of the vault's `templates/daily.md`, instead of a fixed list. `agent/run.sh` has one backstop time
+  limit (95 minutes) instead of one per agent name. `nix/package.nix` asserts bun 1.2.21 or later with a clear
+  message.
+
+### Upgrading
+
+1. `just upgrade meeting-kit@v0.12.0` (0.y: tuteur takes it only by name), then `just meeting-render` and commit
+   `windmill/`.
+2. Optional: drop `mcp.apiKey` and `windmill.claudeConfigDir` from `meeting-kit.yaml` where they equal the defaults.
+3. A daily template without `## Lookups` or `## Agent sessions` no longer orders those sections: a section the
+   template lacks goes at the end of the note.
+4. Done when `just meeting-check` and `just check` pass.
+
 ## v0.11.0 - 2026-11-28
 
 The rendered tree is marker-owned (review item B3). `meeting-kit.yaml` is unchanged (`version: 2`).

@@ -35,9 +35,9 @@ case "$dry_run" in true|false) ;; *)
 #
 # The host keeps a pull-only checkout of the repository's main branch, builds the repository's tools package into its
 # .local/tools after each pull, and mounts the checkout read-only (and /nix/store, which the tools link into). The
-# tools are `meeting-kit` (the runner, with its own bun) and the vault's nb-index, check-kb and check-tasks, which the
-# runner runs from MEETING_KIT_TOOLS since the worker has no Nix.
-# Both are checked first, before any secret is read. MEETING_KIT_CODE exists for the kit's tests; nothing sets it on
+# tools are `meeting-kit` (the runner, with its own bun) and the vault's index and checks, which the runner runs from
+# MEETING_KIT_TOOLS since the worker has no Nix; which checks those are is the runner's, and it reports a missing one
+# before the model runs. The checkout and the runner are checked first, before any secret is read. MEETING_KIT_CODE exists for the kit's tests; nothing sets it on
 # Windmill.
 mount="{{mount}}"
 code="${MEETING_KIT_CODE:-$mount}"
@@ -45,11 +45,9 @@ tools="$code/.local/tools/bin"
 unset MEETING_KIT_CODE
 [ -f "$code/meeting-kit.yaml" ] || {
   echo "$code/meeting-kit.yaml is missing: the host mounts the repository's checkout at $code" >&2; exit 1; }
-for app in meeting-kit nb-index check-kb check-tasks; do
-  [ -x "$tools/$app" ] || {
-    echo "$tools/$app is missing: the host builds the repository's tools package (meeting-kit, nb-index, check-kb, check-tasks) into $code/.local/tools after each pull" >&2
-    exit 1; }
-done
+[ -x "$tools/meeting-kit" ] || {
+  echo "$tools/meeting-kit is missing: the host builds the repository's tools package into $code/.local/tools after each pull" >&2
+  exit 1; }
 
 # --- secrets: Windmill variables under f/meeting_kit/, read for this job only ---------------------------------------
 #
@@ -162,11 +160,8 @@ args=(run "$agent")
 [ -n "$input" ] && args+=(--input "$input")
 
 # A wedged run is stopped rather than holding the agent worker, which runs one job at a time. Windmill stops it
-# first (this script's 90-minute timeout, or the flow step's own); these lines are the backstop.
-case "$agent" in
-  meeting-synthesis) limit=95m ;;   # the tick's step stops it at 90
-  *)                 limit=35m ;;   # workday_start's steps stop triage at 15 and each briefing at 25
-esac
+# first (this script's 90-minute timeout, or the flow step's own, which is shorter); this is the backstop.
+limit=95m
 rc=0
 timeout --kill-after=30s "$limit" "$tools/meeting-kit" "${args[@]}" >"$job_dir/runner.out" || rc=$?
 if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
