@@ -446,7 +446,7 @@ describe("failures push nothing and notify", () => {
     const code = codeCheckout();
     writeFile(code, "agents/fixture.md", "For {{owner.nickname}}.\n");
     const h = await run(fixtureAgent(), model, { codeRoot: code });
-    expect(h.summary.error).toMatch(/unknown placeholder \{\{owner\.nickname\}\}/);
+    expect(h.summary.error).toMatch(/unknown placeholder\(s\) \{\{owner\.nickname\}\}/);
     expect(requests).toHaveLength(0);
   });
 

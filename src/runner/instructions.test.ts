@@ -20,7 +20,7 @@ test("an unknown placeholder throws, naming it", () => {
 });
 
 test("a leftover {{ throws", () => {
-  expect(() => renderTemplate("Broken {{owner.name", config)).toThrow(/leftover "\{\{"/);
+  expect(() => renderTemplate("Broken {{owner.name", config)).toThrow(/leftover \{\{/);
   expect(() => renderTemplate("Nested {{{{owner.name}}}}", config)).toThrow(InstructionsError);
 });
 

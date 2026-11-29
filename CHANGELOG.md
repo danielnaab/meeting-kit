@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.10.1 - 2026-11-28
+
+Internal (review item B2). Nothing to do on upgrade beyond `just upgrade`.
+
+- **One template filler.** The runner fills the agents' instruction templates with `meeting-kit render`'s `fill`
+  (`src/render/tree.ts`) instead of a second implementation. An unknown placeholder's error now reads
+  `unknown placeholder(s) {{name}}; known: ...` in both.
+
 ## v0.10.0 - 2026-11-28
 
 A breaking version for the rendered `windmill/` tree (review item B1): render only what Windmill must have fixed,
