@@ -1,0 +1,41 @@
+apiVersion: kb/v1
+name: meeting-kit
+description: "Content-neutral meeting agents (synthesis, triage, briefing) for Markdown work-memory vaults, and the Windmill flows that run them."
+
+entrypoints:
+  human: README.md
+  agent: AGENTS.md
+
+paths:
+  docs: docs
+
+sources:
+  canonical:
+    - path: src/**
+      note: "Behavior is the code and its tests; src/config/config.ts is the meeting-kit.yaml schema."
+    - path: src/agents/*/instructions.md
+      note: "The agents' prompts."
+    - path: windmill/f/**
+      note: "The Windmill templates."
+  interpretation:
+    - path: README.md
+      note: "For an adopter: what the kit is, how to use and upgrade it."
+    - path: docs/**
+      note: "The command, the config, the flows."
+
+rules:
+  # Scopes for knowledge-base-kit's checker, when it is wired in. Prompts carry no frontmatter or Sources: those
+  # would reach the model.
+  checks:
+    links:
+      include: [README.md, AGENTS.md, CHANGELOG.md, docs/**]
+    lifecycle:
+      include: [docs/**]
+    provenance:
+      include: [docs/**]
+  lifecycle:
+    statuses: [draft, working, stable, deprecated]
+  writes:
+    allow: [docs/**, src/**, windmill/**, examples/**, nix/**, README.md, CHANGELOG.md, meeting-kit.just, pattern.nix]
+    deny: [secrets/**, credentials/**, .env, .env.*, "**/*.key", "**/*.pem", .git/**]
+    askFirst: [AGENTS.md, knowledge-base.yaml, flake.nix, flake.lock]

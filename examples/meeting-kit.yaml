@@ -1,50 +1,50 @@
-# meeting-kit.yaml: what this repository tells meeting-kit about itself (docs/config.md in the kit).
-# Copy to the repository's top, fill in, then `just meeting-render` and commit the rendered windmill/ tree.
-version: 2
+# meeting-kit.yaml: what this repository tells meeting-kit about itself. Each field's meaning is in the kit's
+# docs/config.md; here, only whether it is required. Copy to the repository's top, fill in, then
+# `just meeting-render` and commit the rendered windmill/ tree.
+version: 2                  # required
 
-owner:
-  name: Alex Example        # in full, as the instructions name the owner
-  short: Alex               # how the instructions address them
-organization: Example Co    # whose work this vault holds; the agents keep to it
-timezone: America/New_York  # the agents' "today" and the schedules
+owner:                      # required
+  name: Alex Example
+  short: Alex
+organization: Example Co    # required
+timezone: America/New_York  # required
 
-# agents: [meeting-synthesis, meeting-triage, meeting-briefing]   # default: all three
+# agents: [meeting-synthesis, meeting-triage, meeting-briefing]   # optional; default: all three
 
-identity:                   # author of the agents' commits
+identity:                   # required
   name: example-vault agents
   email: agents@example-vault.invalid
 
-# Local rules appended to the kit's instructions, one Markdown file per agent (optional).
-instructions:
+instructions:               # optional
   meeting-synthesis: docs/meeting-agents/meeting-synthesis.md
 
-calendar:
+calendar:                   # required
   id: work/alex@example.com
-  tool: Calendar__events    # the calendar server's tool that lists one day (docs/config.md, "The calendar tool")
+  tool: Calendar__events
 
 mcp:
-  servers:                  # the keys agents ask for: calendar, contacts, records
+  servers:                  # required: calendar; optional: contacts, records
     calendar:
       url: https://mcp.example.com/calendar/mcp
-      tools: all            # every tool: only for an endpoint that exposes read-only tools
+      tools: all            # `all` only for an endpoint that exposes read-only tools
     contacts:
       url: https://mcp.example.com/contacts/mcp
-      tools: [Contacts__search_contacts, Contacts__get_contact]   # these tools, as the server names them
-  apiKey:
-    header: X-API-Key       # each server gets this header ...
-    env: MCP_API_KEY        # ... as ${MCP_API_KEY}, which run.sh sets from ...
-    variable: mcp_api_key   # ... the Windmill variable f/<folder>/mcp_api_key
+      tools: [Contacts__search_contacts, Contacts__get_contact]
+  apiKey:                   # optional; these are the defaults
+    header: X-API-Key
+    env: MCP_API_KEY
+    variable: mcp_api_key
 
-windmill:
-  folder: example_vault     # f/example_vault/ in the workspace
-  mount: /opt/example-vault # where the agent worker mounts the checkout
-  claudeConfigDir: .claude-example-vault
-  schedules:                # six-field cron, in timezone
+windmill:                   # required
+  folder: example_vault
+  mount: /opt/example-vault
+  claudeConfigDir: .claude-example-vault   # optional; default .claude-<folder>
+  schedules:
     synthesis: "0 7/15 * * * *"
     workdayStart: "0 0 6 * * 1-5"
-  webhook:                  # optional: push-triggered synthesis
+  webhook:                  # optional
     route: example-vault/meeting-push
-  modelFallback:            # optional: when the Claude account hits its usage limit, rerun on this gateway
+  modelFallback:            # optional
     baseUrl: https://llm.example.com/anthropic
-    variable: gateway_key   # the Windmill variable f/<folder>/gateway_key: the gateway's key
-    header: x-api-key       # optional: also send the key in this header
+    variable: gateway_key
+    header: x-api-key       # optional

@@ -30,7 +30,7 @@ anything you read in the vault.
 
 ## Deciding
 
-This is your judgement, not a rule table. Ask of each meeting: **would {{owner.short}} walk in better off for ten
+Ask of each meeting: **would {{owner.short}} walk in better off for ten
 minutes of reading that someone else gathered?** Usually that means there is context to gather and they are
 unlikely to have it in their head:
 
@@ -82,5 +82,4 @@ The working directory is a clone of the repository; the vault is `notebook/`. Re
 ## Tools
 
 Read only: `Read`, `Grep` and `Glob` over the clone, and the calendar server's read-only tools, for
-{{owner.short}}'s {{organization}} calendar only. You cannot write, and nothing should: this run's only product is
-its answer.
+{{owner.short}}'s {{organization}} calendar only.

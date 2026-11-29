@@ -73,30 +73,10 @@ shape); see `pattern.nix` and [docs/cli.md](docs/cli.md).
 To upgrade, run `just upgrade` (tuteur moves the submodule to the new tag), read `just changelog`, run
 `just meeting-render`, and commit. The diff of `windmill/` is the deployment change you are taking.
 
-## Layout
+## More
 
-| Path | What it is |
-|---|---|
-| `src/cli.ts` | The `meeting-kit` command: `run`, `meetings`, `capture`, `render`, `version` ([docs/cli.md](docs/cli.md)) |
-| `src/meetings/` | The meetings a caller can name: one day of the calendar, by ID (`meetings`, `run --meeting`) |
-| `src/config/` | `meeting-kit.yaml`: the contract between the kit and a repository |
-| `src/runner/` | One agent run: clone, prepare, model, scope checks, finish, index and checks, commit, push |
-| `src/agents/<name>/` | Each agent: its code (`agent.ts`) and instruction template (`instructions.md`) |
-| `src/vault/`, `src/people/`, `src/capture/` | The vault's meeting layout, people notes, and capture |
-| `src/windmill/render.ts` | Renders `windmill/f/meeting_kit/` (templates) into a repository's `windmill/f/<folder>/` |
-| `windmill/f/meeting_kit/` | Windmill templates: the agent runner script, the synthesis tick, the push-triggered synthesis, and the workday briefings |
-| `pattern.nix` | What a repository that pins the kit gets: the `meeting-kit` tool, with the kit's pinned bun |
-| `nix/package.nix` | The command, built from the kit's own commit |
-| `meeting-kit.just` | Recipes a repository imports |
-| `docs/` | [the command](docs/cli.md), [config](docs/config.md), [executable kits](docs/executable-kits.md) (how the kit applies tuteur's "Ship code in a kit") |
-
-## Develop
-
-`nix develop` (or any bun ≥ 1.2.21), `bun install`, then `bun test` and `bun run typecheck`. `nix flake check` runs
-the tests. To try an unreleased change in a repository that pins the kit, see tuteur's
-[Fix a provider](https://github.com/danielnaab/tuteur/blob/main/docs/guides/fix-a-provider.md) guide.
-Release with a semver tag and a `CHANGELOG.md` section. A change that breaks consumers gets a new major version and an
-**Upgrading** subsection.
+- [The command](docs/cli.md), [meeting-kit.yaml](docs/config.md), [the Windmill flows](docs/windmill.md).
+- Maintaining the kit: [AGENTS.md](AGENTS.md) and [docs/development.md](docs/development.md).
 
 ## License
 
