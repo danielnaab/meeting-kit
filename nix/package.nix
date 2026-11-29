@@ -7,7 +7,11 @@
 { pkgs, bun ? pkgs.bun }:
 let
   kit = ../.;
+  # Bun.YAML and the node:util parseArgs behaviour the CLI relies on: assert the floor, don't lock a version.
+  minBun = "1.2.21";
 in
+assert pkgs.lib.assertMsg (pkgs.lib.versionAtLeast bun.version minBun)
+  "meeting-kit needs bun ${minBun} or later; this build was given bun ${bun.version}";
 pkgs.writeShellApplication {
   name = "meeting-kit";
   # git: the runner clones, commits and pushes. claude is found on PATH at run time (the worker installs it).

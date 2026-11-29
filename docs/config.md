@@ -5,6 +5,9 @@ any repository: no names, calendars, servers, or schedules. [examples/meeting-ki
 is a complete example. `meeting-kit render --check` (`just meeting-check`) validates the file and lists every
 problem. Unknown keys are errors.
 
+A field is added only once a second value is in use; until then the kit has the one value as a default. `version`
+changes only with a breaking kit release.
+
 Three parts of the kit read the file:
 
 - **The runner, at run time,** reads it from its fresh clone of the vault: `owner`, `organization`, `timezone`
@@ -34,10 +37,10 @@ Three parts of the kit read the file:
 | `calendar.tool` | yes | The calendar server's tool that lists one day, as the server names it (for example `Calendar__events`). The workday_start calendar gate, `meeting-kit meetings` and `run --meeting` call it; its input and answer are below. |
 | `mcp.servers.<key>.url` | yes | The MCP servers agents may be given, by the key an agent asks for (`calendar`, `contacts`, `records`). An agent is given only the servers it lists that are configured here. |
 | `mcp.servers.<key>.tools` | yes | The tools an agent given this server may call: `all` (every tool the server offers; only for an endpoint that exposes read-only tools), or a list of tool names as the server names them. The runner grants them with `--allowedTools` (`mcp__<key>` for `all`, else `mcp__<key>__<tool>`). The kit names no tools. |
-| `mcp.apiKey.header`, `.env`, `.variable` | yes | Every server gets the header `<header>: ${<env>}`. The agent runner sets `<env>` from the Windmill variable `f/<folder>/<variable>`. The rendered MCP config holds only the reference, never the key. |
+| `mcp.apiKey.header`, `.env`, `.variable` | no | Every server gets the header `<header>: ${<env>}`. The agent runner sets `<env>` from the Windmill variable `f/<folder>/<variable>`. The MCP config holds only the reference, never the key. Defaults: `X-API-Key`, `MCP_API_KEY`, `mcp_api_key`. |
 | `windmill.folder` | yes | The Windmill folder: `render` writes `windmill/f/<folder>/`, and the variables live under `f/<folder>/`. The rendered README's first line names it; `render` refuses an existing folder that line doesn't name, and on a rename removes the folder it rendered before. `wmill.yaml`'s `includes`, if they name the folder, are yours to change with it. |
 | `windmill.mount` | yes | Where the agent worker mounts the repository's checkout, read-only. |
-| `windmill.claudeConfigDir` | yes | claude's config directory under the worker's persistent home. |
+| `windmill.claudeConfigDir` | no | claude's config directory under the worker's persistent home. Default: `.claude-<folder>`, underscores as hyphens. |
 | `windmill.schedules.synthesis`, `.workdayStart` | yes | Six-field Windmill cron expressions in `timezone`: the synthesis tick and the weekday briefings. |
 | `windmill.webhook.route` | no | Turns on push-triggered synthesis: a Windmill HTTP route (`/api/r/<route>`) for the Git host's push webhook. |
 | `windmill.webhook.signatureHeader` | no | The header that carries the webhook's HMAC-SHA256 (hex). Default: `X-Forgejo-Signature`. |

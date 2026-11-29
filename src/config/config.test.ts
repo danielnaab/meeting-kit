@@ -28,6 +28,15 @@ describe("meeting-kit.yaml", () => {
     );
   });
 
+  test("fields with one value in use have defaults: the MCP key's header, variable and env, and claude's config dir", () => {
+    const raw = Bun.YAML.parse(require("node:fs").readFileSync(join(example, "meeting-kit.yaml"), "utf8")) as any;
+    delete raw.mcp.apiKey;
+    delete raw.windmill.claudeConfigDir;
+    const c = parseConfig(raw);
+    expect(c.mcp.apiKey).toEqual({ header: "X-API-Key", variable: "mcp_api_key", env: "MCP_API_KEY" });
+    expect(c.windmill.claudeConfigDir).toBe(".claude-example-vault");
+  });
+
   test("a version 1 file says how to move to version 2", () => {
     const raw = Bun.YAML.parse(require("node:fs").readFileSync(join(example, "meeting-kit.yaml"), "utf8")) as any;
     raw.version = 1;

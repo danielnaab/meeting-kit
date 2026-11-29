@@ -319,16 +319,16 @@ printf '%s\\n' '${JSON.stringify(ok)}'`);
     expect(existsSync(join(dir, "runner.args"))).toBe(false);
   });
 
-  test("missing tools fail the job clearly, before any secret is read, dry run or not", async () => {
+  test("a missing runner fails the job clearly, before any secret is read, dry run or not (the checks are the runner's to find)", async () => {
     fakeRunner(ok);
-    for (const app of ["meeting-kit", "check-kb"]) {
+    for (const app of ["meeting-kit"]) {
       const saved = readFileSync(join(tools, app), "utf8");
       rmSync(join(tools, app));
       for (const dryRun of ["false", "true"]) {
         const r = await run(["meeting-synthesis", "", "", "", dryRun]);
         expect(r.code, dryRun).toBe(1);
         expect(r.stderr).toContain(`${tools}/${app} is missing`);
-        expect(r.stderr).toContain(`the host builds the repository's tools package (meeting-kit, nb-index, check-kb, check-tasks) into ${checkout}/.local/tools`);
+        expect(r.stderr).toContain(`the host builds the repository's tools package into ${checkout}/.local/tools`);
       }
       stub(join(tools, app), saved.replace(/^#!.*\n/, ""));
     }

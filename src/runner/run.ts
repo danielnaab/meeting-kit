@@ -20,6 +20,7 @@ import { resolve } from "node:path";
 import type { AgentDefinition } from "../agents/types.ts";
 import type { MeetingKitConfig } from "../config/config.ts";
 import { calendarClient } from "../meetings/meetings.ts";
+import { meetingKitSettings } from "./settings.ts";
 import type { McpClient } from "../meetings/mcp.ts";
 import { claudeModelRunner, fallbackFromEnv, type ModelRunner } from "./claude.ts";
 import { parseArgs, type RunOptions } from "./cli.ts";
@@ -72,7 +73,7 @@ export async function main(argv: string[], deps: MainDeps): Promise<number> {
     fallback: "fallback" in deps ? deps.fallback : fallbackFromEnv(deps.env),
     notifier,
     checks: deps.checks ?? defaultChecks(deps.env.MEETING_KIT_TOOLS),
-    calendar: deps.calendar ?? ((config) => calendarClient(config, deps.env)),
+    settings: meetingKitSettings({ calendar: deps.calendar ?? ((config) => calendarClient(config, deps.env)) }),
     log: (line) => deps.stderr(`[${opts.agent}] ${line}`),
     print: deps.stdout,
   });

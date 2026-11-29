@@ -11,8 +11,14 @@ import { parseArgs } from "node:util";
 export const DAILY = "records/daily";
 export const TEMPLATE = "templates/daily.md";
 
-/** Where a missing section is added: the imported notes' order, then the template's. */
-export const SECTION_ORDER = ["Meeting Summaries", "Work", "Activity", "Lookups", "Agent sessions"];
+/** The sections the agents add lines under, in the order they go before the template's own. */
+export const KIT_SECTIONS = ["Meeting Summaries", "Work"];
+
+/** Where a missing section is added: the kit's sections, then the `## ` sections of the vault's daily template. */
+export function sectionOrder(template: string): string[] {
+  const own = template.split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(3).trim());
+  return [...KIT_SECTIONS, ...own.filter((s) => !KIT_SECTIONS.includes(s))];
+}
 
 export const dailyPath = (date: string) => `${DAILY}/${date.slice(0, 7)}/${date}.md`;
 
@@ -45,18 +51,18 @@ export function renderTemplateDate(text: string, date: string): string {
 export function appendDaily(root: string, date: string, section: string, line: string): { path: string; changed: boolean } {
   const path = dailyPath(date);
   const file = join(root, "notebook", path);
-  const text = existsSync(file)
-    ? readFileSync(file, "utf8")
-    : renderTemplateDate(readFileSync(join(root, "notebook", TEMPLATE), "utf8"), date);
+  const templateFile = join(root, "notebook", TEMPLATE);
+  const template = existsSync(templateFile) ? readFileSync(templateFile, "utf8") : "";
+  const text = existsSync(file) ? readFileSync(file, "utf8") : renderTemplateDate(readFileSync(templateFile, "utf8"), date);
+  const order = sectionOrder(template);
   const lines = text.replace(/\n+$/, "").split("\n");
   const heading = `## ${section}`;
   const start = lines.indexOf(heading);
 
   if (start === -1) {
     // Before the first section that comes after it in the daily order; otherwise at the end.
-    const rank = SECTION_ORDER.indexOf(section);
-    const before =
-      rank === -1 ? -1 : lines.findIndex((l) => l.startsWith("## ") && SECTION_ORDER.indexOf(l.slice(3)) > rank);
+    const rank = order.indexOf(section);
+    const before = rank === -1 ? -1 : lines.findIndex((l) => l.startsWith("## ") && order.indexOf(l.slice(3)) > rank);
     if (before === -1) lines.push("", heading, "", line);
     else lines.splice(before, 0, heading, "", line, "");
   } else {

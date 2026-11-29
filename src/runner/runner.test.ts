@@ -5,6 +5,7 @@ import type { AgentDefinition, FinishContext } from "../agents/types.ts";
 import type { ModelRequest, ModelResult, ModelRunner } from "./claude.ts";
 import type { RunOptions } from "./cli.ts";
 import { DEFAULT_CHECKS, defaultChecks, type RunSummary, runAgent } from "./runner.ts";
+import { meetingKitSettings } from "./settings.ts";
 import { configYaml, pushConcurrent, remoteFile, remoteLog, seedRemote, sh, tempDir, writeFile } from "./testkit.ts";
 
 /** Any agent the config enables; the definition itself is the fixture's. */
@@ -90,7 +91,7 @@ async function run(
       checks: opts.checks ?? [["true"]],
       log: (line) => void logs.push(line),
       print: (text) => void printed.push(text),
-      now: opts.now,
+      settings: meetingKitSettings({ now: opts.now }),
     },
   );
   return { remote, summary, notified, logs, printed };
@@ -447,6 +448,14 @@ describe("failures push nothing and notify", () => {
     writeFile(code, "agents/fixture.md", "For {{owner.nickname}}.\n");
     const h = await run(fixtureAgent(), model, { codeRoot: code });
     expect(h.summary.error).toMatch(/unknown placeholder\(s\) \{\{owner\.nickname\}\}/);
+    expect(requests).toHaveLength(0);
+  });
+
+  test("a missing check program fails the run before the model, naming it", async () => {
+    const { model, requests } = fakeModel({ "notebook/out/ok.md": "ok\n" });
+    const h = await run(fixtureAgent(), model, { checks: [["true"], ["/nonexistent/check-kb"], ["no-such-check-program"]] });
+    expect(h.summary.status).toBe("failed");
+    expect(h.summary.error).toMatch(/missing check program\(s\): \/nonexistent\/check-kb, no-such-check-program\. The repository's tools provide nb-index, check-kb, check-tasks/);
     expect(requests).toHaveLength(0);
   });
 
