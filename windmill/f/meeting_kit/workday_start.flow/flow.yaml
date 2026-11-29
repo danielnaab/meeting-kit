@@ -6,17 +6,16 @@ value:
   modules:
     - id: calendar_gate
       value:
-        type: rawscript
-        content: '!inline calendar_gate.inline_script.ts'
+        type: script
         input_transforms:
-          calendar:
-            type: javascript
-            expr: flow_input.calendar
-          calendar_mcp_url:
-            type: javascript
-            expr: flow_input.calendar_mcp_url
-        language: bun
+          agent:
+            type: static
+            value: meetings
+        path: f/meeting_kit/agent/run
       continue_on_error: true
+      timeout:
+        type: static
+        value: 300
     - id: triage
       value:
         type: script
@@ -89,12 +88,6 @@ schema:
   $schema: https://json-schema.org/draft/2020-12/schema
   type: object
   properties:
-    calendar:
-      type: string
-      default: "{{calendar_id}}"
-    calendar_mcp_url:
-      type: string
-      default: "{{calendar_mcp_url}}"
     dry_run:
       type: string
       default: 'false'

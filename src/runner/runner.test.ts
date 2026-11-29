@@ -66,7 +66,7 @@ interface Harness {
 async function run(
   agent: AgentDefinition,
   model: ModelRunner,
-  opts: Partial<RunOptions> & { checks?: string[][]; remote?: string; codeRoot?: string; fallback?: ModelRunner } = {},
+  opts: Partial<RunOptions> & { checks?: string[][]; remote?: string; codeRoot?: string; fallback?: ModelRunner; now?: () => Date } = {},
 ): Promise<Harness> {
   const remote = opts.remote ?? seedRemote(SEED);
   const notified: RunSummary[] = [];
@@ -90,6 +90,7 @@ async function run(
       checks: opts.checks ?? [["true"]],
       log: (line) => void logs.push(line),
       print: (text) => void printed.push(text),
+      now: opts.now,
     },
   );
   return { remote, summary, notified, logs, printed };
@@ -214,7 +215,36 @@ describe("a successful run", () => {
     expect(mcpSeen).toEqual({ mcpServers: { calendar: { url: "c" } } });
   });
 
-  test("no MCP config at all: the agent runs with no servers", async () => {
+  test("without an MCP config file, the servers come from meeting-kit.yaml, the key header by reference", async () => {
+    let mcpSeen: unknown;
+    const model: ModelRunner = {
+      async run(request) {
+        mcpSeen = JSON.parse(readFileSync(request.args[request.args.indexOf("--mcp-config") + 1]!, "utf8"));
+        return { ok: true, cost: 0.1, turns: 1 };
+      },
+    };
+    const h = await run(fixtureAgent({ mcpServers: ["calendar"], finish: undefined }), model);
+    expect(h.summary.status).toBe("no-changes");
+    expect(mcpSeen).toEqual({
+      mcpServers: { calendar: { type: "http", url: "https://mcp.example.com/calendar", headers: { "X-API-Key": "${MCP_API_KEY}" } } },
+    });
+  });
+
+  test("without --today, today is the owner's, in meeting-kit.yaml's timezone", async () => {
+    let today = "";
+    const agent = fixtureAgent({
+      finish: undefined,
+      prepare: (ctx) => {
+        today = ctx.today;
+        return null;
+      },
+    });
+    // 2026-11-10 05:00 UTC is still the evening of 2026-11-09 in Denver (the testkit's timezone).
+    await run(agent, fakeModel({}).model, { today: undefined, now: () => new Date("2026-11-10T05:00:00Z") });
+    expect(today).toBe("2026-11-09");
+  });
+
+  test("an agent that lists a server the config lacks runs without it", async () => {
     let mcpSeen: unknown;
     const model: ModelRunner = {
       async run(request) {

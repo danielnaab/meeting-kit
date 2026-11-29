@@ -1,26 +1,18 @@
-// meeting_briefing/calendar — meeting-triage (src/agents/meeting-triage/ in meeting-kit) takes its `Day` as its
-// input: today's meetings on the owner's work calendar (meeting-kit.yaml `calendar.id`), for the triage to choose
-// from.
-//
-// The rule workday_start's calendar gate (workday_start.flow/calendar_gate.inline_script.ts)
-// applies, kept apart from the Windmill glue so the tests can import it. It reads the day through
-// the calendar MCP server, the same server and the same copy of the calendar the meeting passes
-// read, and never calls a model.
-//
-// It drops only what is plainly not a meeting to prepare for, and says why for each, so the triage
-// can see what it was not shown:
-//   - all-day events (out of office, holidays, a conference day);
-//   - cancelled events;
-//   - events that aren't busy: ones the owner declined, and ones marked free;
-//   - events with no other attendees (focus blocks, reminders, travel). Google lists the organizer
-//     among the attendees, so a meeting with someone else has at least two.
-// Everything else goes to the triage, which decides. A tentative or unanswered invite stays in.
-//
-// No `main`: Windmill treats this as shared logic, and the gate imports it as
-// `../meeting_briefing/calendar.ts`. The kit's own `meeting-kit meetings` and `run --meeting`
-// (src/meetings/meetings.ts) import this template too, so it must stay free of placeholders.
-
-import type { McpClient } from "../shared/mcp.ts";
+/**
+ * One day of the repository's calendar (meeting-kit.yaml `calendar.id`) through the calendar server's tool
+ * (`calendar.tool`), and the rule that keeps only meetings worth preparing for. `meeting-kit meetings` applies it
+ * (src/meetings/meetings.ts), and so does workday_start's calendar gate, which runs that command.
+ *
+ * It drops only what is plainly not a meeting to prepare for, and says why for each, so the triage can see what it
+ * was not shown:
+ *   - all-day events (out of office, holidays, a conference day);
+ *   - cancelled events;
+ *   - events that aren't busy: ones the owner declined, and ones marked free;
+ *   - events with no other attendees (focus blocks, reminders, travel). Google lists the organizer among the
+ *     attendees, so a meeting with someone else has at least two.
+ * Everything else goes to the triage, which decides. A tentative or unanswered invite stays in. It never calls a model.
+ */
+import type { McpClient } from "./mcp.ts";
 
 /**
  * An event as the calendar tool lists it: meeting-kit.yaml `calendar.tool`, whose input and answer are documented in

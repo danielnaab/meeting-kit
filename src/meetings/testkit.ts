@@ -1,5 +1,5 @@
 /** Test helpers: a stand-in for the calendar MCP server, answering Calendar__events. Synthetic events only. */
-import type { CalendarEvent } from "../../windmill/f/meeting_kit/meeting_briefing/calendar.ts";
+import type { CalendarEvent } from "./calendar.ts";
 
 export const WORK_CALENDAR = "work/sam@example.com";
 

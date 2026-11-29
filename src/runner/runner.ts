@@ -21,9 +21,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentDefinition, RunMeeting } from "../agents/types.ts";
 import { type AgentName, loadConfig, type MeetingKitConfig } from "../config/config.ts";
+import { todayIn } from "../meetings/calendar.ts";
 import { CalendarSetupError, calendarClient, findMeeting, MeetingNotFound } from "../meetings/meetings.ts";
-import type { McpClient } from "../../windmill/f/meeting_kit/shared/mcp.ts";
-import { buildClaudeArgs, filterMcpConfig, mcpAllowedTools, type ModelRunner } from "./claude.ts";
+import type { McpClient } from "../meetings/mcp.ts";
+import { buildClaudeArgs, filterMcpConfig, mcpAllowedTools, mcpConfigFrom, type ModelRunner } from "./claude.ts";
 import type { RunOptions } from "./cli.ts";
 import { clone, commitAll, exec, type Identity, push, status } from "./git.ts";
 import { composeInstructions } from "./instructions.ts";
@@ -85,6 +86,8 @@ export interface RunnerDeps {
   print?: (text: string) => void;
   /** The calendar server's client, for --meeting. Defaults to the config's calendar server and process.env's key. */
   calendar?: (config: MeetingKitConfig) => McpClient;
+  /** For "today" when the run is given no --today: defaults to the clock. */
+  now?: () => Date;
 }
 
 class RunFailure extends Error {}
@@ -117,6 +120,9 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
     const agent = agentNamed(deps.agents, opts.agent);
     const first = opts.here === undefined ? await freshClone() : await checkoutHere(opts.here, log);
     const config = readConfig(first.root);
+    // "Today" is the owner's, in meeting-kit.yaml's timezone, unless the caller fixed it.
+    const today = opts.today ?? todayIn(config.timezone, deps.now?.());
+    const run = { ...opts, today };
     if (!(config.agents as string[]).includes(opts.agent)) {
       throw new RunFailure(`${opts.agent} is not enabled in meeting-kit.yaml (agents: ${config.agents.join(", ") || "none"})`);
     }
@@ -126,14 +132,16 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
       readAppendix(first.root, config.instructions[opts.agent as AgentName]),
     );
     const meeting = opts.meeting === undefined ? undefined : await resolveMeeting(opts, config, deps, log);
-    const prepared = agent.prepare({ root: first.root, today: opts.today, meeting, input: opts.input });
+    const prepared = agent.prepare({ root: first.root, today, meeting, input: opts.input });
     if (prepared === null) {
       log("nothing to do");
       summary.status = "nothing-to-do";
       return summary;
     }
 
-    writeFileSync(mcpConfigPath, JSON.stringify(filterMcpConfig(readMcpConfig(opts.mcpConfigPath), agent.mcpServers)), {
+    // The servers from meeting-kit.yaml (in the clone), unless the caller gave a config file.
+    const mcp = readMcpConfig(opts.mcpConfigPath) ?? mcpConfigFrom(config);
+    writeFileSync(mcpConfigPath, JSON.stringify(filterMcpConfig(mcp, agent.mcpServers)), {
       mode: 0o600,
     });
     const args = buildClaudeArgs({
@@ -179,7 +187,7 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
         target = await freshClone();
         replayCreated(target.root, outcome.files);
       }
-      const { committed, notices } = await finishAndCommit(agent, opts, meeting, config.identity, target.root, created, outcome.output, checks, log);
+      const { committed, notices } = await finishAndCommit(agent, run, meeting, config.identity, target.root, created, outcome.output, checks, log);
       if (notices.length > 0) summary.notices = notices;
       if (!committed) {
         log("no changes; nothing to commit");
@@ -234,7 +242,7 @@ async function checkoutHere(dir: string, log: (line: string) => void): Promise<{
 /** finish, scope check, indexes and checks, scope check again, commit. `committed` is false when nothing changed. */
 async function finishAndCommit(
   agent: AgentDefinition,
-  opts: RunOptions,
+  opts: RunOptions & { today: string },
   meeting: RunMeeting | undefined,
   identity: Identity,
   root: string,

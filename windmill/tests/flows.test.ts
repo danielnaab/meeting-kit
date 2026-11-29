@@ -46,8 +46,8 @@ describe("the runner script", async () => {
     expect(meta.tag).toBe("agent");
     expect(meta.timeout).toBe(5400);
   });
-  test("agent and dry_run are dropdowns: the runner's agents, and false/true", () => {
-    expect(meta.schema.properties.agent.enum).toEqual([...AGENT_NAMES]);
+  test("agent and dry_run are dropdowns: the runner's agents and meetings (the calendar gate), and false/true", () => {
+    expect(meta.schema.properties.agent.enum).toEqual([...AGENT_NAMES, "meetings"]);
     expect(meta.schema.properties.dry_run.enum).toEqual(["false", "true"]);
   });
   test("the agent dropdown is rendered from the kit's agent list, not written in the template", async () => {
@@ -73,7 +73,7 @@ describe("every agent step", async () => {
   test("names an agent the runner knows, statically", () => {
     for (const { where, m } of steps) {
       expect(m.value.input_transforms.agent?.type, where).toBe("static");
-      expect(AGENT_NAMES, where).toContain(m.value.input_transforms.agent.value);
+      expect([...AGENT_NAMES, "meetings"], where).toContain(m.value.input_transforms.agent.value);
     }
   });
   test("has its own Windmill timeout", () => {
@@ -178,11 +178,11 @@ describe("workday start", async () => {
     expect(schedule.timezone).toBe(config.timezone);
     expect(schedule.no_flow_overlap).toBe(true);
   });
-  test("reads the configured calendar through the configured calendar server, by default and on schedule", () => {
-    expect(schedule.args.calendar).toBe(config.calendar.id);
-    expect(schedule.args.calendar_mcp_url).toBe(config.mcp.servers.calendar!.url);
-    expect(flow.schema.properties.calendar.default).toBe(config.calendar.id);
-    expect(flow.schema.properties.calendar_mcp_url.default).toBe(config.mcp.servers.calendar!.url);
+  test("the calendar gate is the runner script's meetings, on the agent worker: the calendar comes from meeting-kit.yaml at run time", () => {
+    const gate = flow.value.modules.find((m: any) => m.id === "calendar_gate");
+    expect(gate.value).toMatchObject({ type: "script", path: `f/${FOLDER}/agent/run`, input_transforms: { agent: { type: "static", value: "meetings" } } });
+    expect(schedule.args).toEqual({ dry_run: "false" });
+    expect(Object.keys(flow.schema.properties)).toEqual(["dry_run"]);
   });
 });
 

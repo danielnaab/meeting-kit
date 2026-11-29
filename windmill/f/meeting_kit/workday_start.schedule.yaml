@@ -1,8 +1,6 @@
 summary: Brief today's work meetings (meeting-kit.yaml
   windmill.schedules.workdayStart)
 args:
-  calendar: "{{calendar_id}}"
-  calendar_mcp_url: "{{calendar_mcp_url}}"
   dry_run: 'false'
 cron_version: v2
 email: superadmin_secret@windmill.dev

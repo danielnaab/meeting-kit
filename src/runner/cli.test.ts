@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { localDate, parseArgs } from "./cli.ts";
+import { parseArgs } from "./cli.ts";
 
 const env = { MEETING_KIT_REMOTE: "ssh://git.example.com/sam/vault.git" };
 
-test("defaults: remote from the environment, today local", () => {
-  expect(parseArgs(["meeting-synthesis"], env, new Date(2026, 10, 6, 23, 30))).toEqual({
+test("defaults: remote from the environment; today left to the run (meeting-kit.yaml timezone)", () => {
+  expect(parseArgs(["meeting-synthesis"], env)).toEqual({
     agent: "meeting-synthesis",
     meeting: undefined,
     why: undefined,
@@ -13,7 +13,7 @@ test("defaults: remote from the environment, today local", () => {
     keep: false,
     remote: "ssh://git.example.com/sam/vault.git",
     mcpConfigPath: undefined,
-    today: "2026-11-06",
+    today: undefined,
     here: undefined,
   });
 });
@@ -74,16 +74,13 @@ test("usage errors", () => {
   expect(() => parseArgs(["a"], {})).toThrow(/MEETING_KIT_REMOTE/);
 });
 
-test("local date pads month and day", () => {
-  expect(localDate(new Date(2026, 0, 5))).toBe("2026-01-05");
-});
 
 test("usage names the kit's command", () => {
   expect(() => parseArgs([], env)).toThrow(/usage: meeting-kit run <agent>/);
 });
 
 test("--here: the checkout the command runs in, with no remote", () => {
-  const opts = parseArgs(["meeting-synthesis", "--here"], {}, new Date(2026, 10, 6), "/work/vault");
+  const opts = parseArgs(["meeting-synthesis", "--here"], {}, "/work/vault");
   expect(opts.here).toBe("/work/vault");
   expect(opts.remote).toBeUndefined();
   expect(() => parseArgs(["meeting-synthesis", "--here", "--remote", "/srv/r.git"], {})).toThrow(/--here or --remote, not both/);

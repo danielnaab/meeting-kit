@@ -52,22 +52,29 @@ describe("renderTree", () => {
     const schedule = Bun.YAML.parse(files.get("f/example_vault/workday_start.schedule.yaml")!) as any;
     expect(schedule.schedule).toBe(c.windmill.schedules.workdayStart);
     expect(schedule.timezone).toBe(c.timezone);
-    expect(schedule.args.calendar).toBe(c.calendar.id);
-    expect(schedule.args.calendar_mcp_url).toBe(c.mcp.servers.calendar!.url);
+    expect(schedule.args).toEqual({ dry_run: "false" });
     const run = files.get("f/example_vault/agent/run.sh")!;
-    expect(run).toContain(`export TZ="${c.timezone}"`);
     expect(run).toContain(`mount="${c.windmill.mount}"`);
     expect(run).toContain(`$HOME/${c.windmill.claudeConfigDir}"`);
   });
 
-  test("the MCP config holds every server, with the key header by reference", () => {
-    const v = templateValues(example());
-    expect(JSON.parse(v.mcp_servers_json!)).toEqual({
-      mcpServers: {
-        calendar: { type: "http", url: "https://mcp.example.com/calendar/mcp", headers: { "X-API-Key": "${MCP_API_KEY}" } },
-        contacts: { type: "http", url: "https://mcp.example.com/contacts/mcp", headers: { "X-API-Key": "${MCP_API_KEY}" } },
-      },
-    });
+  test("what the runner reads at run time is not rendered: the calendar, the MCP servers, the time zone outside the schedules", () => {
+    const c = example();
+    const text = [...renderTree(c).values()].join("\n");
+    expect(text).not.toContain(c.calendar.id);
+    expect(text).not.toContain(c.calendar.tool);
+    for (const s of Object.values(c.mcp.servers)) expect(text).not.toContain(s.url);
+    expect(Object.keys(templateValues(c))).not.toContain("mcp_servers_json");
+    const lines = text.split("\n").filter((l) => l.includes(c.timezone));
+    expect(lines.every((l) => /^timezone: /.test(l) || /TZ|time zone|`/.test(l))).toBe(true);
+  });
+
+  test("a config change the runner reads at run time needs no render", async () => {
+    const c = example();
+    const before = renderTree(c);
+    c.calendar.id = "work/other@example.com";
+    c.mcp.servers.calendar!.url = "https://other.example.com/mcp";
+    expect(renderTree(c)).toEqual(before);
   });
 
   test("the webhook's files are rendered only when the webhook is configured", () => {
@@ -106,8 +113,8 @@ describe("renderTree", () => {
 
   test("a value that would break out of its quotes is refused", () => {
     const c = example();
-    c.calendar.id = 'work"; rm -rf /';
-    expect(() => renderTree(c)).toThrow(/calendar\.id/);
+    c.windmill.mount = '/opt/x"; rm -rf /';
+    expect(() => renderTree(c)).toThrow(/windmill\.mount/);
   });
 
   test("an env name the runner script owns is refused", () => {
@@ -116,12 +123,6 @@ describe("renderTree", () => {
       c.mcp.apiKey.env = env;
       expect(() => renderTree(c), env).toThrow(/mcp\.apiKey\.env/);
     }
-  });
-
-  test("the calendar gate needs a calendar server", () => {
-    const c = example();
-    delete c.mcp.servers.calendar;
-    expect(() => renderTree(c)).toThrow(/mcp\.servers\.calendar/);
   });
 
   test("an unknown placeholder in a template throws", () => {
@@ -179,7 +180,7 @@ describe("meeting-kit render", () => {
     writeFileSync(path, readFileSync(path, "utf8").replace("America/New_York", "Europe/Berlin"));
     const r = await cli(["--check"]);
     expect(r.code).toBe(1);
-    expect(r.err).toContain("changed: f/example_vault/agent/run.sh");
+    expect(r.err).toContain("changed: f/example_vault/workday_start.schedule.yaml");
   });
 
   test("a bad config or argument exits 2 and says why", async () => {

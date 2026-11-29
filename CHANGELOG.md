@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.10.0 - 2026-11-28
+
+A breaking version for the rendered `windmill/` tree (review item B1): render only what Windmill must have fixed,
+and read the rest from `meeting-kit.yaml` at run time. `meeting-kit.yaml` is unchanged (`version: 2`).
+
+### Changed
+
+- **The runner writes claude's MCP config** from `meeting-kit.yaml` `mcp` in its clone (every server, the key
+  header as a reference to `mcp.apiKey.env`) when it is given no `--mcp-config` or `MEETING_KIT_MCP_CONFIG`. The
+  rendered `agent/run.sh` no longer writes one, so a change to `mcp.servers` needs no render.
+- **"Today" is the date in `meeting-kit.yaml` `timezone`**, read by the runner, when `--today` is not given (it was
+  the process's local date). The rendered `agent/run.sh` no longer sets `TZ`.
+- **The calendar gate runs `meeting-kit meetings --json`** on the agent worker, through `agent/run.sh` with
+  `agent: meetings` (it reads the MCP servers' key, and no deploy key or Claude token). It reads `calendar` and
+  `mcp.servers.calendar` from the mounted checkout's `meeting-kit.yaml`, so a calendar change needs no render, and
+  the flow and its schedule take only `dry_run`. Its result, meeting-triage's `--input`, is the `meetings/1`
+  listing (meetings carry `id` and `title`; before, the gate's own shape with `summary`).
+- The calendar rule and the MCP client move from the Windmill templates into `src/meetings/` (`calendar.ts`,
+  `mcp.ts`). The rendered tree loses `meeting_briefing/calendar.ts`, `shared/mcp.ts`, `shared/windmill.ts` and the
+  gate's inline script.
+- `meeting-kit render` reads only `windmill`, `timezone` (for the schedules) and `mcp.apiKey`; it no longer needs a
+  calendar server to render.
+
+### Upgrading
+
+1. `just upgrade meeting-kit@v0.10.0` (0.y: tuteur takes it only by name), then `just meeting-render` and commit
+   `windmill/`. The diff removes the files above and the calendar arguments from `workday_start`.
+2. The host's sync must delete the removed Windmill scripts (a sync that only adds leaves
+   `f/<folder>/meeting_briefing/calendar` and `f/<folder>/shared/{mcp,windmill}` behind; they are harmless but
+   stale).
+3. The calendar gate now runs on the `agent` worker (one job at a time) instead of the default workers.
+4. A caller of `meeting-kit run meeting-triage --input` of its own passes a `meetings/1` listing
+   (`meeting-kit meetings --json`).
+5. Done when `just meeting-check` and `just check` pass.
+
 ## v0.9.0 - 2026-11-28
 
 ### Added

@@ -1,8 +1,7 @@
 /**
  * The meetings a caller can name: one day of the repository's calendar (meeting-kit.yaml `calendar.id`), read through
- * its calendar MCP server (`mcp.servers.calendar`) with the rule the workday_start calendar gate applies
- * (windmill/f/meeting_kit/meeting_briefing/calendar.ts, shared rather than repeated). `meeting-kit meetings` lists
- * them; `meeting-kit run meeting-briefing --meeting ID` names one.
+ * its calendar MCP server (`mcp.servers.calendar`) with the rule in ./calendar.ts. `meeting-kit meetings` lists them
+ * (and is workday_start's calendar gate); `meeting-kit run meeting-briefing --meeting ID` names one.
  *
  * A meeting's ID is `<date>/<uid>`: the day it was listed for and its calendar uid. A recurring series shares one uid,
  * so the date picks the occurrence. IDs are stable for the day, whatever happens to the title or the time.
@@ -10,8 +9,8 @@
  * The listing is the versioned `meetings/1` shape (docs/cli.md). A change that would break a reader gets a new
  * schema name, `meetings/2`; a new optional field does not.
  */
-import { day, todayIn, type Day, type Dropped, type Meeting as CalendarMeeting } from "../../windmill/f/meeting_kit/meeting_briefing/calendar.ts";
-import { mcpClient, type McpClient } from "../../windmill/f/meeting_kit/shared/mcp.ts";
+import { day, todayIn, type Day, type Dropped, type Meeting as CalendarMeeting } from "./calendar.ts";
+import { mcpClient, type McpClient } from "./mcp.ts";
 import type { MeetingKitConfig } from "../config/config.ts";
 
 export const MEETINGS_SCHEMA = "meetings/1";

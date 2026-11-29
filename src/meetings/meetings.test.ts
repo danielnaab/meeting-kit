@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { configYaml, tempDir, writeFile } from "../runner/testkit.ts";
 import { main } from "./command.ts";
 import { calendarServer, event, WORK_CALENDAR } from "./testkit.ts";
-import type { CalendarEvent } from "../../windmill/f/meeting_kit/meeting_briefing/calendar.ts";
+import type { CalendarEvent } from "./calendar.ts";
 
 let events: CalendarEvent[] = [];
 let extra: Record<string, unknown> = {};
@@ -161,11 +161,4 @@ test("the meeting-kit command dispatches `meetings`", async () => {
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   expect(code, err).toBe(0);
   expect(JSON.parse(out).schema).toBe("meetings/1");
-});
-
-test("the Windmill templates the CLI imports hold no placeholders, so the CLI runs them as rendered", async () => {
-  for (const path of ["meeting_briefing/calendar.ts", "shared/mcp.ts"]) {
-    const text = await Bun.file(join(import.meta.dir, "../../windmill/f/meeting_kit", path)).text();
-    expect(text, path).not.toContain("{{");
-  }
 });
