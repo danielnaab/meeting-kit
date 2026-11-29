@@ -11,10 +11,7 @@
  * A consuming repository gets it in its tools (pattern.nix builds nix/package.nix from tuteur's store copy of the
  * kit's submodule), never from its own source, so the repository's content never enters the Nix store.
  */
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-
-const KIT_ROOT = resolve(import.meta.dir, "..");
+import { kitVersion } from "./version.ts";
 
 export const USAGE = `usage: meeting-kit <command> [args]
   run <agent> [options]      run one meeting agent (meeting-kit run --help)
@@ -28,10 +25,7 @@ export const USAGE = `usage: meeting-kit <command> [args]
                              write the repository's windmill/ tree from meeting-kit.yaml (--check: report drift)
   version                    print the kit's version`;
 
-export function kitVersion(root = KIT_ROOT): string {
-  const match = readFileSync(join(root, "CHANGELOG.md"), "utf8").match(/^## (v\d+\.\d+\.\d+\S*)/m);
-  return match ? match[1]! : "unreleased";
-}
+export { kitVersion };
 
 export async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;

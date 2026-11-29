@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.11.0 - 2026-11-28
+
+The rendered tree is marker-owned (review item B3). `meeting-kit.yaml` is unchanged (`version: 2`).
+
+### Changed
+
+- **The rendered `windmill/README.md` starts with a marker**: `<!-- meeting-kit render: f/<folder>/ (meeting-kit
+  vX.Y.Z). Generated; do not edit. -->`. `render --check` ignores the version in it, so an upgrade that changes no
+  template needs no render.
+- **`render` refuses an existing `f/<folder>/` the marker doesn't name** (exit 2), instead of rewriting any
+  configured folder and removing its other files. `--check` reports it as `unmarked`. A README rendered before the
+  marker counts as one, so an upgrade renders over its own folder.
+- **A renamed `windmill.folder`**: `--check` reports the folder the marker names as `renamed`, and `render` removes
+  it, so the old folder is never orphaned silently.
+- `wmill.yaml` stays the repository's: the README and docs/config.md say to change its `includes` with the folder.
+- `kitVersion` moves to `src/version.ts`.
+
+### Upgrading
+
+1. `just upgrade meeting-kit@v0.11.0` (0.y: tuteur takes it only by name), then `just meeting-render` and commit
+   `windmill/` (the README gains the marker line).
+2. Done when `just meeting-check` and `just check` pass.
+
 ## v0.10.1 - 2026-11-28
 
 Internal (review item B2). Nothing to do on upgrade beyond `just upgrade`.
