@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.13.0 - 2026-11-28
+
+The review's prose and structure items (F1 to F4). `meeting-kit.yaml` is unchanged (`version: 2`); the rendered
+`windmill/README.md` changes.
+
+### Changed
+
+- **Prompts (F1, F2).** Synthesis's Role is one plain instruction; "the queue" is defined (transcripts without a
+  synthesis note at the matching path); several conversations in one recording are kept apart by conversation, not
+  by "half". Briefing: the interactive "On demand" mode is gone (a headless run can't ask, and on-demand prep is a
+  skill's job); "a question is a hedge" and "a clean exit" read as plain rules. Triage loses two lines that repeated
+  others.
+- **The rendered README (F1, F3)** shrinks to the marker, a three-sentence header, **Host requirements**,
+  **Variables** and **Files**. What a run does, the push trigger, alerting and "Changing it" move to the kit's new
+  [docs/windmill.md](docs/windmill.md), which the README names.
+- **Structure (F3, F4).** A `knowledge-base.yaml` (entrypoints, canonical and interpretation sources, check scopes
+  for docs, ask-first paths); `docs/*.md` carry lifecycle status and sources. The README is the adopter's; the
+  layout and development commands move to [docs/development.md](docs/development.md). Each fact has one home:
+  field meanings in docs/config.md (the example `meeting-kit.yaml` marks only required and optional), the run
+  pipeline in `src/runner/runner.ts`'s doc comment, the summary's keys in its `RunSummary`.
+- docs/config.md: `organization` says what reads it.
+
+### Upgrading
+
+1. `just upgrade meeting-kit@v0.13.0` (0.y: tuteur takes it only by name), then `just meeting-render` and commit
+   `windmill/` (the README changes).
+2. A repository's `instructions.meeting-briefing` appendix that relied on the "On demand" section: move that use to
+   a skill.
+3. Done when `just meeting-check` and `just check` pass.
+
 ## v0.12.0 - 2026-11-28
 
 The rest of the review's code and config items (C2, C4, C5, C6). `meeting-kit.yaml` stays `version: 2`, and every

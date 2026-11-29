@@ -1,3 +1,9 @@
+---
+status: working
+sources:
+  - https://github.com/danielnaab/tuteur/blob/main/docs/guides/ship-code.md
+---
+
 # Executable kits
 
 meeting-kit ships code that runs, not only text that agents read. The general rules for such a kit (the parts,

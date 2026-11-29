@@ -1,3 +1,11 @@
+---
+status: working
+sources:
+  - src/config/config.ts (the schema and its validation)
+  - src/runner/instructions.ts (PLACEHOLDERS)
+  - src/windmill/render.ts (what render reads)
+---
+
 # meeting-kit.yaml
 
 A repository that uses meeting-kit describes itself in `meeting-kit.yaml` at its top. The kit holds nothing about
@@ -28,7 +36,7 @@ Three parts of the kit read the file:
 |---|---|---|
 | `version` | yes | The config format, `2` (from meeting-kit v0.7.0). It changes only with a breaking kit release, whose CHANGELOG says how to migrate. |
 | `owner.name`, `owner.short` | yes | The person whose work the vault holds: the full name, and how the instructions address them. |
-| `organization` | yes | Whose work this is. The agents keep the vault to it. |
+| `organization` | yes | The organization the vault covers. Synthesis stubs recordings outside it; triage and briefing read only its calendar. |
 | `timezone` | yes | An IANA zone. It sets the agents' "today" and the schedules' zone. |
 | `agents` | no | The agents this repository runs. Default: `meeting-synthesis`, `meeting-triage`, `meeting-briefing`. A run of any other agent fails. |
 | `identity.name`, `identity.email` | yes | The author of the agents' commits. |

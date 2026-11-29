@@ -1,3 +1,12 @@
+---
+status: working
+sources:
+  - src/cli.ts
+  - src/runner/cli.ts
+  - src/meetings/command.ts
+  - src/capture/capture.ts
+---
+
 # The `meeting-kit` command
 
 A repository that pins the kit has `meeting-kit` in its tools (`pattern.nix`). Output is for people by default. `--json`,
