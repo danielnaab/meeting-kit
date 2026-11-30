@@ -14,7 +14,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function alertCommand(exit = 0): string {
   const path = join(dir, "alert");
-  writeFileSync(path, `#!${BASH}\nprintf '%s\\0' "$@" >> "${dir}/alerts"; printf '\\036' >> "${dir}/alerts"\n${exit ? `echo "alert host down" >&2; exit ${exit}` : ""}\n`);
+  writeFileSync(path, `#!${BASH}\nopts() { while [ $# -gt 0 ]; do case "$1" in -s|-l) shift 2 ;; --) return 0 ;; -*) echo "unknown option $1" >&2; return 2 ;; *) shift ;; esac; done; }; opts "$@" || exit 2; printf '%s\\0' "$@" >> "${dir}/alerts"; printf '\\036' >> "${dir}/alerts"\n${exit ? `echo "alert host down" >&2; exit ${exit}` : ""}\n`);
   chmodSync(path, 0o755);
   return path;
 }
@@ -49,7 +49,7 @@ describe("a single run", () => {
     const r = await report({ kind: "run", agent: "meeting-synthesis", run: ok("meeting-synthesis", { notices: ["a recording is not a work meeting"] }) }, alertCommand());
     expect(r.code).toBe(0);
     expect(sent()).toEqual([
-      ["-s", "warning", "-l", "workflow=meeting-agents", "-l", "run=42", "MeetingAgentNotice", "Meeting agents: a recording is not a work meeting", "- a recording is not a work meeting"],
+      ["-s", "warning", "-l", "workflow=meeting-agents", "-l", "run=42", "--", "MeetingAgentNotice", "Meeting agents: a recording is not a work meeting", "- a recording is not a work meeting"],
     ]);
   });
 
@@ -57,8 +57,8 @@ describe("a single run", () => {
     const r = await report({ kind: "run", agent: "meeting-synthesis", run: { ...ok("meeting-synthesis"), status: "failed", error: "model timed out" } }, alertCommand());
     expect(r.code).toBe(1);
     const [alert] = sent();
-    expect(alert!.slice(0, 8)).toEqual(["-s", "warning", "-l", "workflow=meeting-agents", "-l", "run=42", "MeetingAgentFailed", "Meeting agents: meeting-synthesis failed: model timed out"]);
-    expect(alert![8]).toBe("- meeting-synthesis failed: model timed out\nRun: https://git.example.com/a/b/actions/runs/42");
+    expect(alert!.slice(0, 9)).toEqual(["-s", "warning", "-l", "workflow=meeting-agents", "-l", "run=42", "--", "MeetingAgentFailed", "Meeting agents: meeting-synthesis failed: model timed out"]);
+    expect(alert![9]).toBe("- meeting-synthesis failed: model timed out\nRun: https://git.example.com/a/b/actions/runs/42");
     expect(r.log).toContain("::error::meeting-synthesis failed: model timed out");
   });
 
@@ -89,20 +89,20 @@ describe("the workday", () => {
     const r = await report(results, alertCommand());
     expect(r.code).toBe(1);
     const [notice, failure] = sent();
-    expect(notice!.slice(6)).toEqual(["MeetingAgentNotice", "Meeting agents: 2 notices from meeting-agents", "- t1\n- b1"]);
-    expect(failure!.slice(6, 8)).toEqual(["MeetingAgentFailed", "Meeting agents: 1 of 2 briefing runs failed: write scope: outside"]);
+    expect(notice!.slice(7)).toEqual(["MeetingAgentNotice", "Meeting agents: 2 notices from meeting-agents", "- t1\n- b1"]);
+    expect(failure!.slice(7, 9)).toEqual(["MeetingAgentFailed", "Meeting agents: 1 of 2 briefing runs failed: write scope: outside"]);
   });
 
   test("a failed gate is the gate's failure, and the skipped triage adds none", async () => {
     const r = await report({ kind: "workday", gate: failed("calendar_gate", "calendar down"), triage: null, briefings: [] }, alertCommand());
     expect(r.code).toBe(1);
-    expect(sent().map((a) => a[7])).toEqual(["Meeting agents: calendar gate failed: calendar down"]);
+    expect(sent().map((a) => a[8])).toEqual(["Meeting agents: calendar gate failed: calendar down"]);
   });
 
   test("several failures: one alert that counts them", async () => {
     const r = await report({ kind: "workday", gate: { meetings: [1] }, triage: failed("triage", "t"), briefings: [failed("briefing", "x")] }, alertCommand());
     expect(r.code).toBe(1);
-    expect(sent().map((a) => a[7])).toEqual(["Meeting agents: 2 failures in meeting-agents"]);
+    expect(sent().map((a) => a[8])).toEqual(["Meeting agents: 2 failures in meeting-agents"]);
   });
 });
 
@@ -117,7 +117,7 @@ describe("a scheduled tick: the workday, then synthesis, in one list", () => {
       alertCommand(),
     );
     expect(r.code).toBe(1);
-    expect(sent().map((a) => a.slice(6, 8))).toEqual([
+    expect(sent().map((a) => a.slice(7, 9))).toEqual([
       ["MeetingAgentNotice", "Meeting agents: s1"],
       ["MeetingAgentFailed", "Meeting agents: meeting-triage failed: x"],
     ]);

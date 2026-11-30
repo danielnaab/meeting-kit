@@ -61,7 +61,7 @@ Three parts of the kit read the file:
 | `forgejo.runner` | with `forgejo` | The `runs-on` label of the host runner that has pot and nix. |
 | `forgejo.push.remote` | with `forgejo` | The git remote a landed run is pushed to, over SSH (`ssh://git@host:port/owner/repo.git`). |
 | `forgejo.push.keySecret`, `.knownHostsSecret` | no | The Actions secrets holding the deploy key and its host's known_hosts line. Defaults: `MEETING_DEPLOY_KEY`, `KNOWN_HOSTS`. |
-| `forgejo.alertCommand` | no | A command on the runner's `PATH` that sends an alert: `<command> -s warning -l KEY=VALUE... NAME SUMMARY DESCRIPTION`, non-zero on failure ([forgejo.md](forgejo.md)). Absent: notices and failures go to the job log. |
+| `forgejo.alertCommand` | no | A command on the runner's `PATH` that sends an alert: `<command> -s warning -l KEY=VALUE... -- NAME SUMMARY DESCRIPTION`, non-zero on failure ([forgejo.md](forgejo.md)). Absent: notices and failures go to the job log. |
 | `forgejo.scheduled` | no | `false`: manual runs only, no schedule and no push trigger, for a cutover while another side runs the schedules. Default: `true`. |
 | `forgejo.workflow` | no | The workflow's name and file name, and its concurrency group. Default: `meeting-agents`. |
 | `forgejo.toolsFlake` | no | The repository's tools flake, a directory inside it, built as `path:` for `meeting-kit` and `meeting-write-scope`. Default: `nix/agent-tools`. |

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.14.2 - 2026-11-30
+
+### Fixed
+
+- **Alerts are sent.** `report` and the workflow's fallback step pass `--` before the alert's name: a description
+  that is a list starts with `-`, which an option parser reads as an unknown option (the first failed run on a host
+  runner: "unknown option -"), so no `MeetingAgentFailed` or `MeetingAgentNotice` from `report` reached the owner.
+  `forgejo.alertCommand` must accept `--` (docs/forgejo.md). Consumers: upgrade and render.
+
 ## v0.14.1 - 2026-11-30
 
 ### Fixed

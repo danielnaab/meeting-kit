@@ -82,7 +82,7 @@ export async function main(argv: string[], deps: ReportDeps): Promise<number> {
   const labels = ["-l", `workflow=${workflow}`, "-l", `run=${run}`];
   const send = (name: string, summary: string, description: string) => {
     const timeout = deps.alertTimeoutMs ?? 60_000;
-    const p = Bun.spawnSync([command!, "-s", "warning", ...labels, name, summary, description], { stdout: "pipe", stderr: "pipe", timeout, killSignal: "SIGKILL" });
+    const p = Bun.spawnSync([command!, "-s", "warning", ...labels, "--", name, summary, description], { stdout: "pipe", stderr: "pipe", timeout, killSignal: "SIGKILL" });
     if (p.exitCode === null || p.signalCode) throw new Error(`${command} timed out after ${timeout / 1000} s and was stopped`);
     if (p.exitCode !== 0) {
       const why = `${p.stderr.toString()}${p.stdout.toString()}`.trim().replace(/\s*\n\s*/g, " / ");

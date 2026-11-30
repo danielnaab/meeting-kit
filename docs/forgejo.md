@@ -92,10 +92,10 @@ decides whether to start the workday:
 Through `forgejo.alertCommand`, a command on the runner's `PATH`, called as
 
 ```text
-<command> -s warning -l workflow=<workflow> -l run=<run number> <AlertName> <summary> <description>
+<command> -s warning -l workflow=<workflow> -l run=<run number> -- <AlertName> <summary> <description>
 ```
 
-that exits non-zero when it can't send. The kit names no alerting system: the command is the host's.
+that ends its options at `--` (a description may start with `-`, a list) and exits non-zero when it can't send. The kit names no alerting system: the command is the host's.
 
 - **Notices** from runs that succeeded (a recording judged not a work meeting) become one `MeetingAgentNotice` per
   workflow run, every notice in its description.
