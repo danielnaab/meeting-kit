@@ -88,4 +88,54 @@ describe("meeting-kit.yaml", () => {
     writeFileSync(join(dir, "meeting-kit.yaml"), text);
     expect(loadConfig(dir).windmill.webhook).toBeUndefined();
   });
+
+  test("forgejo: optional, with defaults for the one-value fields", () => {
+    expect(loadConfig(example).forgejo).toEqual({
+      workflow: "meeting-agents",
+      runner: "pot-run",
+      toolsFlake: "nix/agent-tools",
+      push: { remote: "ssh://git@git.example.com:2222/alex/example-vault.git", keySecret: "MEETING_DEPLOY_KEY", knownHostsSecret: "KNOWN_HOSTS" },
+      schedules: { synthesis: "0 7/15 * * * *", workdayStart: "0 0 6 * * 1-5" },
+      alertCommand: "send-alert",
+      scheduled: true,
+    });
+    const raw = Bun.YAML.parse(require("node:fs").readFileSync(join(example, "meeting-kit.yaml"), "utf8")) as any;
+    raw.forgejo = { runner: "r1", push: { remote: "git@git.example.com:a/b.git" }, schedules: { synthesis: "0 */10 * * * *" } };
+    const c = parseConfig(raw);
+    expect(c.forgejo!.alertCommand).toBeUndefined();
+    expect(c.forgejo!.schedules).toEqual({ synthesis: "0 */10 * * * *", workdayStart: "0 0 6 * * 1-5" });
+    delete raw.forgejo;
+    expect(parseConfig(raw).forgejo).toBeUndefined();
+  });
+
+  test("forgejo: every problem is listed", () => {
+    const raw = Bun.YAML.parse(require("node:fs").readFileSync(join(example, "meeting-kit.yaml"), "utf8")) as any;
+    raw.forgejo = {
+      workflow: "Meeting Agents",
+      runner: "pot run",
+      toolsFlake: "/abs/flake",
+      push: { keySecret: "deploy-key" },
+      alertCommand: "alert --now",
+      schedules: { synthesis: "*/15 * * * *" },
+      scheduled: "no",
+      extra: true,
+    };
+    let message = "";
+    try {
+      parseConfig(raw);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    for (const want of [
+      "forgejo.extra: unknown key",
+      "forgejo.workflow: must be a file name",
+      "forgejo.runner: must be a runner label",
+      "forgejo.toolsFlake: must be a directory inside the repository",
+      "forgejo.push.remote: must be a non-empty string",
+      "forgejo.push.keySecret: must be a secret name",
+      "forgejo.alertCommand: must be a command name",
+      "forgejo.schedules.synthesis: must be a six-field cron",
+      "forgejo.scheduled: must be true or false",
+    ]) expect(message).toContain(want);
+  });
 });

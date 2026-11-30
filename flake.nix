@@ -22,9 +22,9 @@
       });
 
       checks = forAll (pkgs: {
-        tests = pkgs.runCommand "meeting-kit-tests" { nativeBuildInputs = [ pkgs.bun pkgs.git pkgs.bash pkgs.jq pkgs.curl pkgs.coreutils pkgs.gnused pkgs.gawk ]; } ''
+        tests = pkgs.runCommand "meeting-kit-tests" { nativeBuildInputs = [ pkgs.bun pkgs.git pkgs.bash pkgs.jq pkgs.curl pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.tzdata ]; } ''
           cp -r ${self} src && chmod -R u+w src && cd src
-          export HOME=$TMPDIR
+          export HOME=$TMPDIR TZDIR=${pkgs.tzdata}/share/zoneinfo
           git init -q && git add -A
           git -c user.name=t -c user.email=t@t commit -qm tests
           bun test

@@ -5,7 +5,8 @@
  *   meeting-kit write-scope --agent NAME BASE..TIP   the host's check of an agent's commits before a push
  *   meeting-kit meetings [--json] [--date DATE] [--root DIR]   the meetings `run meeting-briefing --meeting` accepts
  *   meeting-kit capture [--root DIR] [FILE]      land a transcript in the vault; prints its path
- *   meeting-kit render [--root DIR] [--check]    write (or check) the repository's windmill/ tree from its config
+ *   meeting-kit render [--root DIR] [--check]    write (or check) the repository's windmill/ tree and Forgejo workflow
+ *   meeting-kit report ... RESULTS               the Forgejo workflow's end: review its runs, alert, fail on a failure
  *   meeting-kit version                          the kit's version (CHANGELOG.md's newest heading)
  *
  * A consuming repository gets it in its tools (pattern.nix builds nix/package.nix from tuteur's store copy of the
@@ -22,7 +23,10 @@ export const USAGE = `usage: meeting-kit <command> [args]
   capture [--root DIR] [FILE]
                              land a transcript (FILE, or stdin) in the vault and print its path
   render [--root DIR] [--check]
-                             write the repository's windmill/ tree from meeting-kit.yaml (--check: report drift)
+                             write the repository's windmill/ tree and Forgejo workflow from meeting-kit.yaml
+                             (--check: report drift)
+  report --workflow NAME --run ID --url URL [--alert-command CMD] RESULTS
+                             the Forgejo workflow's end: review its runs, alert the owner, fail on a failure
   version                    print the kit's version`;
 
 export { kitVersion };
@@ -61,6 +65,10 @@ export async function main(argv: string[]): Promise<number> {
         stderr: (line) => console.error(line),
         stdin: () => Bun.stdin.text(),
       });
+    }
+    case "report": {
+      const { main: report } = await import("./forgejo/report.ts");
+      return report(rest, { stdout: (line) => console.log(line), stderr: (line) => console.error(line) });
     }
     case "render": {
       const { main: render } = await import("./windmill/render.ts");

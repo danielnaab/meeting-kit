@@ -9,7 +9,9 @@ sources:
 
 What the rendered `windmill/f/<folder>/` tree does on the Windmill host. The tree's own README (rendered from
 `windmill/README.template.md`) lists what the host must provide and the files; this page says how the flows behave
-and how to change them. `<folder>` is `meeting-kit.yaml` `windmill.folder`.
+and how to change them. `<folder>` is `meeting-kit.yaml` `windmill.folder`. The Forgejo workflow
+([forgejo.md](forgejo.md)) runs the same agents under pot and replaces these flows; during a cutover both render, and
+only one side's schedules stay on.
 
 ## What a run does
 

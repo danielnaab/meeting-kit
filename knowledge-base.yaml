@@ -1,6 +1,6 @@
 apiVersion: kb/v1
 name: meeting-kit
-description: "Content-neutral meeting agents (synthesis, triage, briefing) for Markdown work-memory vaults, and the Windmill flows that run them."
+description: "Content-neutral meeting agents (synthesis, triage, briefing) for Markdown work-memory vaults, and the Windmill flows or Forgejo workflow that run them."
 
 entrypoints:
   human: README.md
@@ -17,6 +17,8 @@ sources:
       note: "The agents' prompts."
     - path: windmill/f/**
       note: "The Windmill templates."
+    - path: forgejo/**
+      note: "The Forgejo workflow templates."
   interpretation:
     - path: README.md
       note: "For an adopter: what the kit is, how to use and upgrade it."
@@ -36,6 +38,6 @@ rules:
   lifecycle:
     statuses: [draft, working, stable, deprecated]
   writes:
-    allow: [docs/**, src/**, windmill/**, examples/**, nix/**, README.md, CHANGELOG.md, meeting-kit.just, pattern.nix]
+    allow: [docs/**, src/**, windmill/**, forgejo/**, examples/**, nix/**, README.md, CHANGELOG.md, meeting-kit.just, pattern.nix]
     deny: [secrets/**, credentials/**, .env, .env.*, "**/*.key", "**/*.pem", .git/**]
     askFirst: [AGENTS.md, knowledge-base.yaml, flake.nix, flake.lock]

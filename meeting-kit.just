@@ -17,12 +17,12 @@
 # The meeting-kit command: a workspace points it at its tools package (pattern.nix); MEETING_KIT per shell.
 meeting_kit := env("MEETING_KIT", "meeting-kit")
 
-# Validate meeting-kit.yaml and check that windmill/ is rendered from it and from this kit version
+# Validate meeting-kit.yaml and check that windmill/ (and .forgejo/) is rendered from it and from this kit version
 [group('meetings')]
 meeting-check:
     "{{meeting_kit}}" render --root {{quote(justfile_directory())}} --check
 
-# Render windmill/ from meeting-kit.yaml and the kit's templates (after editing the config or upgrading the kit)
+# Render windmill/ (and .forgejo/) from meeting-kit.yaml and the kit's templates (after editing the config or upgrading the kit)
 [group('meetings')]
 meeting-render:
     "{{meeting_kit}}" render --root {{quote(justfile_directory())}}

@@ -14,7 +14,7 @@ For the kit's maintainers. The rules (neutrality, test first, templates, release
 
 | Path | What it is |
 |---|---|
-| `src/cli.ts` | The `meeting-kit` command: `run`, `meetings`, `capture`, `render`, `version` ([docs/cli.md](cli.md)) |
+| `src/cli.ts` | The `meeting-kit` command: `run`, `meetings`, `capture`, `render`, `report`, `version` ([docs/cli.md](cli.md)) |
 | `src/meetings/` | The meetings a caller can name: one day of the calendar, by ID (`meetings`, `run --meeting`) |
 | `src/config/` | `meeting-kit.yaml`: the contract between the kit and a repository |
 | `src/runner/` | One agent run (`runner.ts`, whose doc comment is the pipeline; `RunSummary` is the summary's keys), and its settings from `meeting-kit.yaml` (`settings.ts`) |
@@ -22,10 +22,12 @@ For the kit's maintainers. The rules (neutrality, test first, templates, release
 | `src/vault/`, `src/people/`, `src/capture/` | The vault's meeting layout, people notes, and capture |
 | `src/windmill/render.ts` | Renders `windmill/f/meeting_kit/` (templates) into a repository's `windmill/f/<folder>/` |
 | `windmill/f/meeting_kit/` | Windmill templates: the agent runner script, the synthesis tick, the push-triggered synthesis, and the workday briefings |
+| `src/forgejo/` | The Forgejo workflow: its render (`render.ts`, run by `meeting-kit render`), the schedules in UTC (`schedule.ts`), `meeting-kit report` (`report.ts`), and the tests of the rendered workflow and helper |
+| `forgejo/` | Forgejo templates: the workflow (`meeting-agents.yaml`) and its helper (`agents.sh`). Every file here is rendered, so tests live in `src/forgejo/`. |
 | `pattern.nix` | What a repository that pins the kit gets: the `meeting-kit` tool, with the kit's pinned bun |
 | `nix/package.nix` | The command, built from the kit's own commit |
 | `meeting-kit.just` | Recipes a repository imports |
-| `docs/` | [the command](cli.md), [config](config.md), [the Windmill flows](windmill.md), [executable kits](executable-kits.md), this page |
+| `docs/` | [the command](cli.md), [config](config.md), [the Windmill flows](windmill.md), [the Forgejo workflow](forgejo.md), [executable kits](executable-kits.md), this page |
 
 ## Develop
 

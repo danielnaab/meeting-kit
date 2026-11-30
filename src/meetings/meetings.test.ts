@@ -151,6 +151,43 @@ describe("errors: what failed, and the command that fixes it", () => {
   });
 });
 
+describe("under pot: the calendar server from the MCP config file (MEETING_KIT_MCP_CONFIG)", () => {
+  const pot = calendarServer(() => ({ events: [event()] }), "authorization");
+  afterAll(() => pot.stop());
+  const mcpFile = (servers: unknown) => {
+    const dir = tempDir("meetings-mcp-");
+    writeFile(dir, "mcp.json", JSON.stringify({ mcpServers: servers }));
+    return join(dir, "mcp.json");
+  };
+
+  test("reads the calendar through the file's calendar server, its header's ${VAR} from the environment", async () => {
+    const o = io();
+    const path = mcpFile({ calendar: { type: "http", url: pot.url, headers: { Authorization: "Bearer ${POT_CALENDAR_KEY}" } } });
+    // No MCP_API_KEY: under pot, the run holds the file's variable instead.
+    const code = await main(["--json", "--date", "2026-11-09", "--root", repo("https://unused.invalid/mcp")], {
+      env: { MEETING_KIT_MCP_CONFIG: path, POT_CALENDAR_KEY: "pot-key" },
+      ...o,
+    });
+    expect(code, o.err.join("\n")).toBe(0);
+    expect(pot.calls.map((c) => c.key)).toEqual(["Bearer pot-key"]);
+    expect(JSON.parse(o.out[0]!).meetings).toHaveLength(1);
+  });
+
+  test("a file without a calendar server, an unset variable, or a header helper exits 2, saying which", async () => {
+    const cases: [unknown, Record<string, string>, RegExp][] = [
+      [{ contacts: { type: "http", url: pot.url } }, {}, /has no calendar server/],
+      [{ calendar: { type: "http", url: pot.url, headers: { Authorization: "Bearer ${NOPE}" } } }, {}, /NOPE is not set/],
+      [{ calendar: { type: "http", url: pot.url, headersHelper: "printf x" } }, {}, /headersHelper/],
+    ];
+    for (const [servers, env, message] of cases) {
+      const o = io();
+      const code = await main(["--json", "--root", repo()], { env: { MEETING_KIT_MCP_CONFIG: mcpFile(servers), ...env }, ...o });
+      expect(code).toBe(2);
+      expect(o.err.join("\n")).toMatch(message);
+    }
+  });
+});
+
 test("the meeting-kit command dispatches `meetings`", async () => {
   const root = repo();
   const proc = Bun.spawn(["bun", join(import.meta.dir, "../cli.ts"), "meetings", "--json", "--date", "2026-11-09", "--root", root], {

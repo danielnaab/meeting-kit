@@ -22,6 +22,7 @@ import { join, resolve } from "node:path";
 import { AGENTS, ConfigError, loadConfig, type MeetingKitConfig } from "../config/config.ts";
 import { drift, fill, renderTemplates, TemplateError, writeTree, type Files } from "../render/tree.ts";
 import { kitVersion } from "../version.ts";
+import { HELPER_DIR, markedWorkflows, renderForgejo, withoutVersion as workflowWithoutVersion, workflowPath } from "../forgejo/render.ts";
 
 /** The kit's windmill/ directory: templates under f/meeting_kit/, the README template beside them. */
 export const KIT_WINDMILL = join(import.meta.dir, "../../windmill");
@@ -125,11 +126,20 @@ export interface RenderDeps {
   stdout?: (line: string) => void;
   stderr?: (line: string) => void;
   kitWindmillDir?: string;
+  kitForgejoDir?: string;
   /** The kit version the marker names (default: CHANGELOG.md's newest). */
   version?: string;
 }
 
 const USAGE = "usage: meeting-kit render [--root DIR] [--check]";
+
+/** The Forgejo half's plan: what it renders, what it owns, and an unmarked file in its way. */
+function forgejoPlan(root: string, files: Files, path: string | null) {
+  const marked = markedWorkflows(root);
+  const unmarked = path !== null && existsSync(join(root, path)) && !marked.includes(path) ? path : null;
+  const owned = [HELPER_DIR, ...marked, ...(path && !unmarked ? [path] : [])];
+  return { owned, unmarked, files };
+}
 
 /** The CLI. Exit codes: 0 rendered (or no drift), 1 drift (--check), 2 bad arguments or config. */
 export async function main(argv: string[], deps: RenderDeps = {}): Promise<number> {
@@ -150,10 +160,12 @@ export async function main(argv: string[], deps: RenderDeps = {}): Promise<numbe
   }
 
   let files: Files;
+  let forgejoFiles: Files;
   let config: MeetingKitConfig;
   try {
     config = loadConfig(root);
     files = renderTree(config, deps.kitWindmillDir, deps.version);
+    forgejoFiles = renderForgejo(config, deps.version ?? kitVersion(), deps.kitForgejoDir);
   } catch (e) {
     if (e instanceof ConfigError || e instanceof TemplateError) {
       err(e.message);
@@ -171,17 +183,30 @@ export async function main(argv: string[], deps: RenderDeps = {}): Promise<numbe
   // The folder the marker names, when windmill.folder has moved: the kit's, and now stale.
   const renamed = marked !== null && marked !== folder && hasFiles(marked) ? marked : null;
   const owned = [`f/${folder}/`, "README.md", ...(renamed ? [`f/${renamed}/`] : [])];
+  const fj = forgejoPlan(root, forgejoFiles, workflowPath(config));
 
   if (check) {
     // The marker's kit version is not drift: an upgrade that changes no template needs no render.
     const current = existsSync(readmePath) ? readFileSync(readmePath, "utf8") : undefined;
     const compare = new Map(files);
     if (current !== undefined && withoutVersion(current) === withoutVersion(files.get("README.md")!)) compare.set("README.md", current);
-    const lines = drift(outDir, owned, compare);
-    if (unmarked) lines.push(`unmarked: f/${folder}/ (windmill/README.md does not say meeting-kit rendered it)`);
-    if (renamed) lines.push(`renamed: f/${renamed}/ was rendered by meeting-kit, but windmill.folder is now ${folder}`);
+    const lines = drift(outDir, owned, compare).map((l) => l.replace(": ", ": windmill/"));
+    if (unmarked) lines.push(`unmarked: windmill/f/${folder}/ (windmill/README.md does not say meeting-kit rendered it)`);
+    if (renamed) lines.push(`renamed: windmill/f/${renamed}/ was rendered by meeting-kit, but windmill.folder is now ${folder}`);
+    // The Forgejo workflow: its marker's kit version is not drift either.
+    const fjCompare = new Map(fj.files);
+    for (const [path, text] of fj.files) {
+      const full = join(root, path);
+      if (path.startsWith(".forgejo/workflows/") && existsSync(full)) {
+        const now = readFileSync(full, "utf8");
+        if (workflowWithoutVersion(now) === workflowWithoutVersion(text)) fjCompare.set(path, now);
+      }
+    }
+    if (fj.unmarked) fjCompare.delete(fj.unmarked);
+    lines.push(...drift(root, fj.owned, fjCompare));
+    if (fj.unmarked) lines.push(`unmarked: ${fj.unmarked} (its first line does not say meeting-kit rendered it)`);
     if (lines.length === 0) return 0;
-    err(`windmill/ differs from what meeting-kit.yaml and the kit render:\n  ${lines.join("\n  ")}\nRun \`meeting-kit render\` and commit the result.`);
+    err(`The rendered files differ from what meeting-kit.yaml and the kit render:\n  ${lines.join("\n  ")}\nRun \`meeting-kit render\` and commit the result.`);
     return 1;
   }
   if (unmarked) {
@@ -191,9 +216,19 @@ export async function main(argv: string[], deps: RenderDeps = {}): Promise<numbe
     );
     return 2;
   }
+  if (fj.unmarked) {
+    err(
+      `${fj.unmarked} exists, and its first line does not say meeting-kit rendered it: render writes only a workflow it owns.\n` +
+        `Remove it (git rm ${fj.unmarked}), or choose another forgejo.workflow, and run \`meeting-kit render\` again.`,
+    );
+    return 2;
+  }
   const { written, removed } = writeTree(outDir, owned, files);
   out(`rendered ${written.length} files into windmill/ (f/${config.windmill.folder}/, README.md)`);
-  for (const p of removed) out(`removed ${p}`);
+  for (const p of removed) out(`removed windmill/${p}`);
+  const forgejo = writeTree(root, fj.owned, fj.files);
+  if (forgejo.written.length) out(`rendered ${forgejo.written.length} files into .forgejo/ (${forgejo.written.join(", ")})`);
+  for (const p of forgejo.removed) out(`removed ${p}`);
   return 0;
 }
 

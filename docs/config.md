@@ -4,6 +4,7 @@ sources:
   - src/config/config.ts (the schema and its validation)
   - src/runner/instructions.ts (PLACEHOLDERS)
   - src/windmill/render.ts (what render reads)
+  - src/forgejo/render.ts (what render reads for the Forgejo workflow)
 ---
 
 # meeting-kit.yaml
@@ -24,11 +25,12 @@ Three parts of the kit read the file:
   reaches the next run.
 - **`meeting-kit meetings`** (also workday_start's calendar gate), **and the runner for `--meeting`,** read
   `calendar`, `timezone`, and `mcp.servers.calendar` with `mcp.apiKey` to read the day's meetings
-  ([cli.md](cli.md)). The key comes from the environment variable `mcp.apiKey.env`.
-- **`meeting-kit render`** reads only what Windmill must have fixed: `windmill` (folder, mount, claude config dir,
-  schedules, webhook, model fallback), `timezone` for the schedules, and `mcp.apiKey`'s variable and environment
-  name for the runner script. A change to those needs `just meeting-render` and a commit, then the host's Windmill
-  sync.
+  ([cli.md](cli.md)). The key comes from the environment variable `mcp.apiKey.env`. Under pot
+  (`MEETING_KIT_MCP_CONFIG` set), the calendar server and its key come from that MCP config instead.
+- **`meeting-kit render`** reads only what Windmill and Forgejo must have fixed: `windmill` (folder, mount, claude
+  config dir, schedules, webhook, model fallback), `forgejo` ([forgejo.md](forgejo.md)), `timezone` for the
+  schedules, and `mcp.apiKey`'s variable and environment name for the runner script. A change to those needs
+  `just meeting-render` and a commit, then the host's Windmill sync (the Forgejo workflow takes effect on merge).
 
 ## Fields
 
@@ -55,6 +57,15 @@ Three parts of the kit read the file:
 | `windmill.modelFallback.baseUrl` | no | Turns on the model fallback: when the Claude account hits its usage limit (a subscription's session, weekly or monthly limit, or a rate limit), the runner resets its clone and reruns the model once, through this Anthropic-compatible gateway (`ANTHROPIC_BASE_URL`, https). The job's result then has `fallback: "usage-limit"` and the label `model:fallback`. |
 | `windmill.modelFallback.variable` | with `baseUrl` | The Windmill variable under the folder that holds the gateway's key, sent as the bearer token. A missing variable warns and runs without the fallback. |
 | `windmill.modelFallback.header` | no | A header that also carries the key (`ANTHROPIC_CUSTOM_HEADERS`), for a gateway that reads it there. |
+| `forgejo` | no | Turns on the Forgejo Actions workflow ([forgejo.md](forgejo.md)): `render` writes `.forgejo/workflows/<workflow>.yaml` and `.forgejo/meeting-kit/`. |
+| `forgejo.runner` | with `forgejo` | The `runs-on` label of the host runner that has pot and nix. |
+| `forgejo.push.remote` | with `forgejo` | The git remote a landed run is pushed to, over SSH (`ssh://git@host:port/owner/repo.git`). |
+| `forgejo.push.keySecret`, `.knownHostsSecret` | no | The Actions secrets holding the deploy key and its host's known_hosts line. Defaults: `MEETING_DEPLOY_KEY`, `KNOWN_HOSTS`. |
+| `forgejo.alertCommand` | no | A command on the runner's `PATH` that sends an alert: `<command> -s warning -l KEY=VALUE... NAME SUMMARY DESCRIPTION`, non-zero on failure ([forgejo.md](forgejo.md)). Absent: notices and failures go to the job log. |
+| `forgejo.scheduled` | no | `false`: manual runs only, no schedule and no push trigger, for a cutover while another side runs the schedules. Default: `true`. |
+| `forgejo.workflow` | no | The workflow's name and file name, and its concurrency group. Default: `meeting-agents`. |
+| `forgejo.toolsFlake` | no | The repository's tools flake, a directory inside it, built as `path:` for `meeting-kit` and `meeting-write-scope`. Default: `nix/agent-tools`. |
+| `forgejo.schedules.synthesis`, `.workdayStart` | no | As `windmill.schedules` (six fields, in `timezone`), which they default to. `render` converts them to UTC ([forgejo.md](forgejo.md#schedules)). |
 
 ## The calendar tool
 

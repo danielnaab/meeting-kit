@@ -107,3 +107,17 @@ test("a recipe's inputs come from the environment, never as words; flags win, an
   expect(() => parseArgs(["a"], { ...env, MEETING_KIT_DRY_RUN: "yes" })).toThrow(/MEETING_KIT_DRY_RUN is true, 1, false or 0/);
   expect(() => parseArgs(["a"], { ...env, MEETING_KIT_MEETING: "u1" })).toThrow(/MEETING_KIT_MEETING u1 is not a meeting ID/);
 });
+
+test("triage's input and a briefing's why come from the environment too, as a recipe can't take words", () => {
+  const triage = parseArgs(["meeting-triage", "--here"], { MEETING_KIT_INPUT: '{"schema":"meetings/1","meetings":[]}' });
+  expect(triage.input).toEqual({ schema: "meetings/1", meetings: [] });
+  const briefing = parseArgs(["meeting-briefing", "--here"], { MEETING_KIT_MEETING: "2026-11-07/abc@example.org", MEETING_KIT_WHY: "a decision is due" });
+  expect([briefing.meeting, briefing.why]).toEqual(["2026-11-07/abc@example.org", "a decision is due"]);
+  // Flags win; empty is unset.
+  expect(parseArgs(["meeting-triage", "--input", "[1]"], { ...env, MEETING_KIT_INPUT: "[2]" }).input).toEqual([1]);
+  const empty = parseArgs(["meeting-synthesis"], { ...env, MEETING_KIT_INPUT: "", MEETING_KIT_WHY: "" });
+  expect([empty.input, empty.why]).toEqual([undefined, undefined]);
+  expect(() => parseArgs(["meeting-triage", "--here"], { MEETING_KIT_INPUT: "{not json" })).toThrow(/MEETING_KIT_INPUT is not valid JSON/);
+  expect(() => parseArgs(["meeting-synthesis", "--here"], { MEETING_KIT_WHY: "why" })).toThrow(/MEETING_KIT_WHY goes with/);
+  expect(() => parseArgs(["meeting-briefing", "--here"], { MEETING_KIT_MEETING: "2026-11-07/a", MEETING_KIT_INPUT: "[]" })).toThrow(/--meeting or --input, not both/);
+});
