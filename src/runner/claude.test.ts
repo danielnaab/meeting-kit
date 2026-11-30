@@ -214,6 +214,19 @@ describe("the fallback", () => {
     expect(seen()).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: "subscription-token", MEETING_KIT_FALLBACK_TOKEN: "UNSET" });
   });
 
+  test("claude makes no nonessential calls (telemetry, error reports, updates), under either account", async () => {
+    const quiet = () => readFileSync(`${dir}/env`, "utf8").split("\n").includes("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1");
+    await claudeModelRunner(stub).run({ agent, cwd: dir, prompt: "hi", args: [] });
+    expect(quiet()).toBe(true);
+    await fallbackFromEnv({ MEETING_KIT_FALLBACK_BASE_URL: "https://gw.example/anthropic", MEETING_KIT_FALLBACK_TOKEN: "k" }, stub)!.run({
+      agent,
+      cwd: dir,
+      prompt: "hi",
+      args: [],
+    });
+    expect(quiet()).toBe(true);
+  });
+
   test("a limit claude reports on stderr with no result is marked limited", async () => {
     writeFileSync(stub, "#!/bin/sh\necho \"Claude AI usage limit reached|1763300000\" >&2\nexit 1\n");
     const r = await claudeModelRunner(stub).run({ agent, cwd: dir, prompt: "hi", args: [] });
