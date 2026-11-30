@@ -12,7 +12,7 @@
 #   git merge --ff-only, git push   main, with the deploy key (not in a dry run); then pot review ID --discard
 #
 # What runs (from the event): a push runs meeting-synthesis; a manual dispatch runs the agent it names. The one
-# schedule (the synthesis cron) runs workday-start first when it is due, then meeting-synthesis. workday-start is due
+# schedule (the synthesis cron) runs workday-start when it is due, and meeting-synthesis otherwise (the next tick). workday-start is due
 # on a weekday MK_WORKDAY_DAYS names (cron weekdays, 0 = Sunday), from MK_WORKDAY_START until MK_WORKDAY_UNTIL (HHMM,
 # local time in TZ), once per local date: a state file on the runner holds the date it last started, written before
 # its first dispatch, so a workday that failed is not retried that day. workday-start is the calendar gate (`pot
@@ -46,6 +46,7 @@ case "${MK_REPOSITORY:-}" in */*/* | */ | /* | *..* | '') echo "::error::MK_REPO
 state="${XDG_STATE_HOME:-$HOME/.local/state}/meeting-kit/$MK_REPOSITORY/$MK_WORKFLOW"
 started="$state/workday-started"
 today="$(now +%F)"
+echo "workday date file: $started"
 
 # workday_due: a weekday the schedule names, within its hours, and not started yet today.
 workday_due() {
@@ -62,8 +63,8 @@ case "$EVENT" in
   push) jobs=(meeting-synthesis) dry=false ;;
   schedule)
     dry=false
-    if workday_due; then jobs+=(workday-start); fi
-    jobs+=(meeting-synthesis)
+    # A tick that starts the workday leaves synthesis to the next tick, so the job stays well inside its time limit.
+    if workday_due; then jobs=(workday-start); else jobs=(meeting-synthesis); fi
     ;;
   *) echo "::error::this workflow runs on a schedule, a push or a dispatch, not on $EVENT" >&2; exit 1 ;;
 esac
@@ -170,6 +171,10 @@ limit() { case "$1" in meeting-synthesis) echo 90m ;; meeting-triage) echo 15m ;
 
 # --- the jobs -------------------------------------------------------------------------------------------------------
 
+# Briefings start only while the job has used less than this (seconds; the job's limit is 240 minutes, and one
+# briefing may take 25). MK_BRIEFING_BUDGET is for the kit's tests only.
+budget="${MK_BRIEFING_BUDGET:-12000}"
+
 # A variable reaches pot's run through exec's environment, which has a size limit: triage's input stays well under it.
 MAX_INPUT=102400
 
@@ -208,6 +213,11 @@ workday() {
     while IFS=$'\t' read -r -u 3 uid why_line; do
       [ -n "$uid" ] || continue
       [ -n "${why_line// /}" ] || why_line=""
+      if [ "$SECONDS" -ge "$budget" ]; then
+        failed briefing "$date/$uid: not started: the job has used $((SECONDS / 60)) of its $((budget / 60)) minutes for briefings"
+        printf '%s\n' "$result" >>"$work/briefings.jsonl"
+        continue
+      fi
       inputs "$date/$uid" "$why_line" ""
       agent meeting-briefing briefing "$(limit meeting-briefing)" "$date/$uid: "
       printf '%s\n' "$result" >>"$work/briefings.jsonl"

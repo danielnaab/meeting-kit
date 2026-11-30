@@ -41,7 +41,7 @@ a queued schedule or push run's own commit may be behind main) with its submodul
 
 | Trigger | Runs |
 |---|---|
-| Schedule `forgejo.schedules.synthesis` (the only one) | workday-start when it is due (below), then meeting-synthesis |
+| Schedule `forgejo.schedules.synthesis` (the only one) | workday-start when it is due (below); otherwise meeting-synthesis |
 | Push to `main` that adds or changes a dated transcript (`notebook/raw/meetings/YYYY-MM/YYYY-MM-DD-*.md`) | meeting-synthesis |
 | Manual (`workflow_dispatch`) | the `agent` chosen: one agent, or workday-start; with `meeting` for meeting-briefing; `dry_run` on by default |
 
@@ -80,7 +80,12 @@ decides whether to start the workday:
   `${XDG_STATE_HOME:-$HOME/.local/state}/meeting-kit/<owner>/<repo>/<workflow>/workday-started`, written before the
   calendar gate is dispatched: a workday that fails is not retried that day, as on Windmill. A manual real
   workday-start writes it too (the schedule then leaves the day alone); a dry run neither reads nor writes it. To
-  run the workday again the same day, dispatch it by hand, or delete that file on the runner.
+  run the workday again the same day, dispatch it by hand, or delete that file on the runner. Each job logs the
+  file's path (`workday date file: …`), which shows the runner's home.
+- **The job's time.** A tick that starts the workday (or tries to) does no synthesis; the next tick does. The gate
+  (5 minutes at most), triage (15) and the briefings (25 each) then share the job's 240 minutes. Briefings start
+  only while the job has used less than 200 minutes; each one left after that is not started, and the report names
+  it as a failure, so a day with many meetings still ends inside the job's limit and says what it skipped.
 
 ## How the owner hears about it
 
@@ -98,7 +103,8 @@ that exits non-zero when it can't send. The kit names no alerting system: the co
   (`<server>/<repository>/actions/runs/<run number>`), and the job fails. Forgejo itself alerts no one about a
   failed job. A job that fails or is cancelled before the report (the checkout, the tools build, a manual run
   refused, the job's time limit) is caught by the workflow's last step, which sends a `MeetingAgentFailed` saying so.
-- The command gets 60 seconds; one that takes longer is stopped and counts as not sent.
+- The command gets 60 seconds, in the report and in the workflow's last step; one that takes longer is stopped and
+  counts as not sent.
 - A notice the command can't send fails the job, with the notice in the log.
 
 The labels make each workflow run its own alert, so two runs' notices never merge. Without `alertCommand`, notices
@@ -135,8 +141,8 @@ are `::warning::` lines in the job log, and a failure only fails the job.
 
 ## Open edges
 
-- If Forgejo's concurrency groups follow GitHub's rule (at most one pending run per group; a newer one replaces it),
-  queued ticks collapse into one. That costs nothing: whichever tick runs decides the workday from the time it
-  starts.
+- With `cancel-in-progress: false`, Forgejo runs a group's pending runs in sequence, so a backlog of ticks (behind a
+  long workday, or after the runner was down) drains one tick at a time. That is harmless: the date file keeps the
+  workday to once a day, and a tick with nothing to synthesize ends quickly.
 - The push is a fast-forward of main: a push to main by anyone else during a run makes that run's push fail (named
   in the report). The next synthesis tick redoes synthesis; a briefing is not retried.

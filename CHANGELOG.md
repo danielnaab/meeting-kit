@@ -22,7 +22,8 @@ is optional, and a file without it renders as before. The rendered `windmill/` t
   tick (`forgejo.schedules.synthesis`, default `windmill.schedules.synthesis`), converted to five-field UTC cron.
   Each tick first starts the workday when it is due: a weekday `forgejo.schedules.workdayStart` names, at or after
   its time and within six hours of it, local time, once per local date (a date file on the runner, written before
-  the calendar gate, so a failed workday is not retried that day). Then it synthesizes.
+  the calendar gate, so a failed workday is not retried that day). That tick does no synthesis; the next one does.
+  Briefings start only in the job's first 200 of its 240 minutes; the ones left are named as failures.
 - **`meeting-kit report`**: the workflow's end. It reviews the runs with the Windmill flows' rule
   (`shared/review.ts`), sends one `MeetingAgentNotice` (notices) and one `MeetingAgentFailed` (failures, with the
   run's URL) through `forgejo.alertCommand`, called as `CMD -s warning -l workflow=… -l run=… NAME SUMMARY

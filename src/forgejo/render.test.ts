@@ -100,7 +100,7 @@ describe("the rendered workflow", () => {
     const s = step("Tell the owner the job failed");
     expect(s.if).toBe("failure() || cancelled()");
     expect(s.run).toContain('[ ! -e "$RUNNER_TEMP/meeting-kit-reported" ] || exit 0');
-    expect(s.run).toContain('"$MK_ALERT_COMMAND" -s warning -l "workflow=$MK_WORKFLOW" -l "run=$MK_RUN"');
+    expect(s.run).toContain('timeout 60 "$MK_ALERT_COMMAND" -s warning -l "workflow=$MK_WORKFLOW" -l "run=$MK_RUN"');
     expect(s.run).toContain("MeetingAgentFailed");
   });
 

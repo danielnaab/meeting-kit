@@ -240,7 +240,7 @@ describe("a manual run", () => {
 });
 
 describe("the workday schedule", () => {
-  test("each tick starts the workday once a day: a weekday, from 06:00 until noon New York time, then synthesizes", async () => {
+  test("each tick starts the workday once a day: a weekday, from 06:00 until noon New York time; else it synthesizes", async () => {
     scenario({ meetings: Array(4).fill({ out: [listing([])] }) });
     const cases: [string, boolean][] = [
       ["2026-11-30T10:52:00Z", false], // 05:52 EST: before the start
@@ -255,7 +255,7 @@ describe("the workday schedule", () => {
       const before = dispatches().length;
       const r = await run(workdayTick(now));
       expect(r.code, `${now}\n${r.log}`).toBe(0);
-      expect(dispatches().slice(before).map((d) => d.recipe), now).toEqual(workday ? ["meetings", "meeting-synthesis"] : ["meeting-synthesis"]);
+      expect(dispatches().slice(before).map((d) => d.recipe), now).toEqual(workday ? ["meetings"] : ["meeting-synthesis"]);
     }
     expect(started()).toBe("2026-12-01");
   });
@@ -265,7 +265,7 @@ describe("the workday schedule", () => {
     expect((await run(workdayTick())).code).toBe(1);
     expect(started()).toBe("2026-11-30");
     expect((await run(workdayTick("2026-11-30T11:22:00Z"))).code).toBe(0);
-    expect(dispatches().map((d) => d.recipe)).toEqual(["meetings", "meeting-synthesis", "meeting-synthesis"]);
+    expect(dispatches().map((d) => d.recipe)).toEqual(["meetings", "meeting-synthesis"]);
   });
 
   test("a manual workday: a dry one neither reads nor writes the date; a real one writes it", async () => {
@@ -288,7 +288,7 @@ describe("the workday schedule", () => {
     scenario({ meetings: [{ out: [big] }] });
     const r = await run(workdayTick());
     expect(r.code).toBe(1);
-    expect(dispatches().map((d) => d.recipe)).toEqual(["meetings", "meeting-synthesis"]);
+    expect(dispatches().map((d) => d.recipe)).toEqual(["meetings"]);
     expect(alerts()[0]![7]).toMatch(/triage failed: the gate's day is \d+ bytes, over the 102400/);
   });
 
@@ -306,7 +306,8 @@ describe("the workday schedule", () => {
     const r = await run(workdayTick());
     expect(r.code).toBe(1);
     const d = dispatches();
-    expect(d.map((x) => x.recipe)).toEqual(["meetings", "meeting-triage", "meeting-briefing", "meeting-briefing", "meeting-briefing", "meeting-synthesis"]);
+    // The tick that runs the workday leaves synthesis to the next tick.
+    expect(d.map((x) => x.recipe)).toEqual(["meetings", "meeting-triage", "meeting-briefing", "meeting-briefing", "meeting-briefing"]);
     expect(JSON.parse(d[1].env.MEETING_KIT_INPUT)).toEqual(gate);
     expect(d[1].env.MEETING_KIT_MEETING).toBe("");
     expect(d.slice(2, 5).map((x) => [x.env.MEETING_KIT_MEETING, x.env.MEETING_KIT_WHY, x.env.MEETING_KIT_INPUT])).toEqual([
@@ -315,7 +316,7 @@ describe("the workday schedule", () => {
       ["2026-11-30/u3", "", ""],
     ]);
     // Each clones main as the run before it left it.
-    expect(d.map((x) => x.main)).toEqual(["base", "base", "base", "a003", "a003", "a005"]);
+    expect(d.map((x) => x.main)).toEqual(["base", "base", "base", "a003", "a003"]);
     // The gate's clone and the failed briefing's (no commits) are discarded.
     expect(log()).toEqual(expect.arrayContaining(["review a001 --discard", "review a004 --discard"]));
     expect(d.every((x) => x.stdin === "" && x.env.DEPLOY_KEY === undefined)).toBe(true);
@@ -324,6 +325,22 @@ describe("the workday schedule", () => {
     expect(notice!.slice(6)).toEqual(["MeetingAgentNotice", "Meeting agents: 2 notices from meeting-agents", "- t1\n- b3"]);
     expect(failure!.slice(6, 8)).toEqual(["MeetingAgentFailed", "Meeting agents: 1 of 3 briefing runs failed: 2026-11-30/u2: calendar moved (pot run a004)"]);
     expect(failure![8]).toContain("Run: https://git.example.com/alex/example-vault/actions/runs/42");
+  });
+
+  test("past the job's briefing budget, no briefing starts; each one left is a failure the report names", async () => {
+    scenario({
+      meetings: [{ out: [listing(["u1", "u2"])] }],
+      "meeting-triage": [{ out: [summary("meeting-triage", { output: { meetings: [{ uid: "u1" }, { uid: "u2" }] } })] }],
+    });
+    const r = await run({ ...workdayTick(), MK_BRIEFING_BUDGET: "0" });
+    expect(r.code).toBe(1);
+    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings", "meeting-triage"]);
+    expect(alerts()[0]![7]).toMatch(/2 of 2 briefing runs failed: 2026-11-30\/u1: not started: the job has used \d+ of its \d+ minutes for briefings/);
+  });
+
+  test("the job log names the workday's date file, so the runner's home shows", async () => {
+    const r = await run(synthesisTick);
+    expect(r.log).toContain(`workday date file: ${join(dir, ".local/state/meeting-kit/alex/example-vault/meeting-agents/workday-started")}`);
   });
 
   test("a push that fails: main goes back, the next briefing clones it, and the failure is named", async () => {
@@ -335,7 +352,7 @@ describe("the workday schedule", () => {
     writeFileSync(join(state, "fail-push-a003"), "");
     const r = await run(workdayTick());
     expect(r.code).toBe(1);
-    expect(dispatches().map((x) => x.main)).toEqual(["base", "base", "base", "base", "a004"]);
+    expect(dispatches().map((x) => x.main)).toEqual(["base", "base", "base", "base"]);
     expect(log()).toContain("reset base");
     expect(alerts()[0]![7]).toContain("2026-11-30/u1: the push to main failed");
   });
@@ -344,7 +361,7 @@ describe("the workday schedule", () => {
     scenario({ meetings: [{ out: [listing([])] }] });
     const r = await run(workdayTick());
     expect(r.code, r.log).toBe(0);
-    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings", "meeting-synthesis"]);
+    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings"]);
     expect(log()).toContain("review a001 --discard");
     expect(alerts()).toEqual([]);
   });
@@ -353,7 +370,7 @@ describe("the workday schedule", () => {
     scenario({ meetings: [{ out: [], rc: 1 }] });
     const r = await run(workdayTick());
     expect(r.code).toBe(1);
-    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings", "meeting-synthesis"]);
+    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings"]);
     expect(log()).toContain("review a001 --discard");
     expect(alerts().map((a) => a[7])).toEqual(["Meeting agents: calendar gate failed: the gate listed no meetings/1 day (exit 1; pot run a001)"]);
   });

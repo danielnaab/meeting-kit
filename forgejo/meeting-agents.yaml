@@ -5,8 +5,8 @@ name: "{{workflow}}"
 on:
   # scheduled: begin (render drops the schedules and the push trigger when forgejo.scheduled is false)
   schedule:
-    # One schedule, in UTC: the synthesis tick (forgejo.schedules.synthesis). Each tick first starts the workday when
-    # it is due (forgejo.schedules.workdayStart's weekdays and time, in timezone, once a day), then synthesizes.
+    # One schedule, in UTC: the synthesis tick (forgejo.schedules.synthesis). A tick starts the workday when it is due
+    # (forgejo.schedules.workdayStart's weekdays and time, in timezone, once a day); every other tick synthesizes.
     - cron: "{{synthesis_cron}}"
   push:
     # A dated transcript added or changed on main. The agents' own pushes never touch these paths.
@@ -88,6 +88,6 @@ jobs:
           msg="The $MK_WORKFLOW job failed or was cancelled before its runs were reviewed; its log says why. Run: $MK_RUN_URL"
           echo "::error::$msg"
           if [ -n "$MK_ALERT_COMMAND" ]; then
-            "$MK_ALERT_COMMAND" -s warning -l "workflow=$MK_WORKFLOW" -l "run=$MK_RUN" \
+            timeout 60 "$MK_ALERT_COMMAND" -s warning -l "workflow=$MK_WORKFLOW" -l "run=$MK_RUN" \
               MeetingAgentFailed "Meeting agents: the $MK_WORKFLOW job failed" "$msg"
           fi
