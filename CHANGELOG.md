@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.14.0 - 2026-11-30
 
 The Windmill flows' Forgejo Actions counterpart. `meeting-kit.yaml` stays `version: 2`: the new `forgejo` section
 is optional, and a file without it renders as before. The rendered `windmill/` tree is unchanged.
