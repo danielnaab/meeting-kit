@@ -163,6 +163,13 @@ export const FALLBACK_ENV = ["MEETING_KIT_FALLBACK_BASE_URL", "MEETING_KIT_FALLB
 
 const withoutFallback: EnvOverrides = Object.fromEntries(FALLBACK_ENV.map((name) => [name, undefined]));
 
+/**
+ * Set for every claude a run starts: no telemetry, error reports or update checks (claude's
+ * CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC). A run's network reaches the model and its MCP servers alone, so those
+ * calls only fail, and add hosts the run never needed.
+ */
+export const QUIET_ENV: EnvOverrides = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+
 function spawnEnv(overrides: EnvOverrides): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
@@ -175,7 +182,7 @@ function spawnEnv(overrides: EnvOverrides): Record<string, string> {
 
 /**
  * The real model: spawns `claude` (or `bin`) in the clone, with `env` applied to the runner's environment. The
- * fallback's variables are always removed. stderr passes through to the job log, and is also read for a usage limit
+ * fallback's variables are always removed, and QUIET_ENV always set. stderr passes through to the job log, and is also read for a usage limit
  * (claude can say so there and exit non-zero without printing a result).
  */
 export function claudeModelRunner(bin = "claude", env: EnvOverrides = {}): ModelRunner {
@@ -183,7 +190,7 @@ export function claudeModelRunner(bin = "claude", env: EnvOverrides = {}): Model
     async run({ agent, cwd, args }) {
       const proc = Bun.spawn([bin, ...args], {
         cwd,
-        env: spawnEnv({ ...withoutFallback, ...env }),
+        env: spawnEnv({ ...withoutFallback, ...QUIET_ENV, ...env }),
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",

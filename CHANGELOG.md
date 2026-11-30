@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **claude makes no nonessential calls.** Every claude a run starts gets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
+  (no telemetry, error reports or update checks). Under pot, a run reached for a telemetry host its policy blocks;
+  a run needs only the model and its MCP servers.
+
 ## v0.13.0 - 2026-11-28
 
 The review's prose and structure items (F1 to F4). `meeting-kit.yaml` is unchanged (`version: 2`); the rendered
