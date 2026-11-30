@@ -48,3 +48,17 @@ windmill:                   # required
     baseUrl: https://llm.example.com/anthropic
     variable: gateway_key
     header: x-api-key       # optional
+
+forgejo:                    # optional: render the Forgejo Actions workflow (.forgejo/workflows/<workflow>.yaml)
+  runner: pot-run           # required: the runs-on label of a host runner with pot and nix
+  push:
+    remote: ssh://git@git.example.com:2222/alex/example-vault.git   # required
+    keySecret: MEETING_DEPLOY_KEY      # optional; these are the defaults
+    knownHostsSecret: KNOWN_HOSTS
+  alertCommand: send-alert  # optional: a command on the runner's PATH (docs/forgejo.md)
+  # scheduled: false                   # optional; default true. false: manual runs only (a cutover)
+  # workflow: meeting-agents           # optional; default meeting-agents
+  # toolsFlake: nix/agent-tools        # optional; default nix/agent-tools
+  # schedules:                         # optional; default: windmill.schedules
+  #   synthesis: "0 7/15 * * * *"
+  #   workdayStart: "0 0 6 * * 1-5"

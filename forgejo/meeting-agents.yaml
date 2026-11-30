@@ -1,0 +1,93 @@
+# The meeting agents on Forgejo Actions: a template that `meeting-kit render` fills from meeting-kit.yaml and writes to
+# .forgejo/workflows/<forgejo.workflow>.yaml (the kit's template writes Actions expressions with % for their inner
+# braces). What each trigger does, how the owner hears, and what the host must provide: the kit's docs/forgejo.md.
+name: "{{workflow}}"
+on:
+  # scheduled: begin (render drops the schedules and the push trigger when forgejo.scheduled is false)
+  schedule:
+    # One schedule, in UTC: the synthesis tick (forgejo.schedules.synthesis). A tick starts the workday when it is due
+    # (forgejo.schedules.workdayStart's weekdays and time, in timezone, once a day); every other tick synthesizes.
+    - cron: "{{synthesis_cron}}"
+  push:
+    # A dated transcript added or changed on main. The agents' own pushes never touch these paths.
+    branches: [main]
+    paths:
+      - "notebook/raw/meetings/[0-9][0-9][0-9][0-9]-[0-9][0-9]/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.md"
+  # scheduled: end
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: "One agent, or workday-start (calendar gate, triage, then a briefing per meeting triage chose)"
+        type: choice
+        options: ["{{agent_options}}"]
+        default: meeting-synthesis
+      meeting:
+        description: "meeting-briefing only: the meeting's <date>/<uid>, from meeting-kit meetings"
+        type: string
+        default: ""
+      dry_run:
+        description: "Print the prompts and the claude arguments; call no model, push nothing"
+        type: boolean
+        default: true
+# One run at a time: each lands on main before the next one clones it.
+concurrency:
+  group: "{{workflow}}"
+  cancel-in-progress: false
+jobs:
+  agents:
+    runs-on: "{{runner}}"
+    timeout-minutes: 240
+    env:
+      TZ: "{{timezone}}"
+      GIT_PAGER: cat
+      MK_WORKFLOW: "{{workflow}}"
+      MK_REPOSITORY: "${% github.repository %}"
+      MK_RUN: "${% github.run_number %}"
+      MK_RUN_URL: "${% github.server_url %}/${% github.repository %}/actions/runs/${% github.run_number %}"
+      MK_ALERT_COMMAND: "{{alert_command}}"
+    steps:
+      - name: Checkout
+        # A manual run checks out the commit it was dispatched at; a schedule or a push, main as it is now (a queued
+        # run's event commit may be behind it, and the runs land on main).
+        env:
+          EVENT: "${% github.event_name %}"
+          REPO_URL: "${% github.server_url %}/${% github.repository %}"
+          SHA: "${% github.sha %}"
+          TOKEN: "${% github.token %}"
+        run: |
+          set -euo pipefail
+          ref="$SHA"
+          [ "$EVENT" = workflow_dispatch ] || ref=refs/heads/main
+          git init -q .
+          git remote add origin "$REPO_URL.git"
+          git -c "http.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --no-tags origin "$ref"
+          git checkout -q --force -B main FETCH_HEAD
+          git submodule update -q --init
+      - name: Run the meeting agents
+        env:
+          EVENT: "${% github.event_name %}"
+          REF: "${% github.ref %}"
+          INPUT_AGENT: "${% inputs.agent %}"
+          INPUT_MEETING: "${% inputs.meeting %}"
+          INPUT_DRY_RUN: "${% inputs.dry_run %}"
+          DEPLOY_KEY: "${% secrets.{{key_secret}} %}"
+          KNOWN_HOSTS: "${% secrets.{{known_hosts_secret}} %}"
+          MK_WORKDAY_DAYS: "{{workday_days}}"
+          MK_WORKDAY_START: "{{workday_start}}"
+          MK_WORKDAY_UNTIL: "{{workday_until}}"
+          MK_TOOLS_FLAKE: "{{tools_flake}}"
+          MK_PUSH_REMOTE: "{{push_remote}}"
+        run: bash .forgejo/meeting-kit/agents.sh
+      - name: Tell the owner the job failed
+        # Only when the job failed, or was cancelled, before `meeting-kit report` could say so (checkout, tools, a bad
+        # dispatch, a timeout).
+        if: failure() || cancelled()
+        run: |
+          set -euo pipefail
+          [ ! -e "$RUNNER_TEMP/meeting-kit-reported" ] || exit 0
+          msg="The $MK_WORKFLOW job failed or was cancelled before its runs were reviewed; its log says why. Run: $MK_RUN_URL"
+          echo "::error::$msg"
+          if [ -n "$MK_ALERT_COMMAND" ]; then
+            timeout 60 "$MK_ALERT_COMMAND" -s warning -l "workflow=$MK_WORKFLOW" -l "run=$MK_RUN" \
+              MeetingAgentFailed "Meeting agents: the $MK_WORKFLOW job failed" "$msg"
+          fi

@@ -1,5 +1,63 @@
 # Changelog
 
+## v0.14.0 - 2026-11-30
+
+The Windmill flows' Forgejo Actions counterpart. `meeting-kit.yaml` stays `version: 2`: the new `forgejo` section
+is optional, and a file without it renders as before. The rendered `windmill/` tree is unchanged.
+
+### Added
+
+- **The Forgejo workflow** ([docs/forgejo.md](docs/forgejo.md)). With `forgejo` in `meeting-kit.yaml`,
+  `meeting-kit render` also writes `.forgejo/workflows/<forgejo.workflow>.yaml` (default `meeting-agents`) and its
+  helper `.forgejo/meeting-kit/agents.sh`, and `render --check` (`just meeting-check`) checks them. One job on a host
+  runner (`forgejo.runner`) runs each agent under pot (`pot dispatch --recipe`), lands each run before the next
+  (fetch, `meeting-write-scope`, fast-forward main, push with the deploy key), and ends with `meeting-kit report`.
+  It runs synthesis on its schedule and on a push that adds or changes a dated transcript (in place of the Windmill
+  webhook), workday-start (calendar gate, triage, one briefing per chosen meeting, every step carrying on after a
+  failure) from the same schedule, and any of them by hand (`dry_run` on by default; a real run only from main). A
+  schedule or push run checks out main as it is when the job starts.
+- **`forgejo.scheduled: false`** renders a manual-only workflow (no schedule, no push trigger), for the cutover
+  while Windmill still runs the schedules.
+- **One schedule.** Forgejo's schedule event doesn't say which cron fired, so the workflow has one: the synthesis
+  tick (`forgejo.schedules.synthesis`, default `windmill.schedules.synthesis`), converted to five-field UTC cron.
+  Each tick first starts the workday when it is due: a weekday `forgejo.schedules.workdayStart` names, at or after
+  its time and within six hours of it, local time, once per local date (a date file on the runner, written before
+  the calendar gate, so a failed workday is not retried that day). That tick does no synthesis; the next one does.
+  Briefings start only in the job's first 200 of its 240 minutes; the ones left are named as failures.
+- **`meeting-kit report`**: the workflow's end. It reviews the runs with the Windmill flows' rule
+  (`shared/review.ts`), sends one `MeetingAgentNotice` (notices) and one `MeetingAgentFailed` (failures, with the
+  run's URL) through `forgejo.alertCommand`, called as `CMD -s warning -l workflow=… -l run=… NAME SUMMARY
+  DESCRIPTION` (60 seconds at most), and exits 1 on a failure. Without the command, both go to the job log. The
+  workflow's last step alerts when the job fails or is cancelled before the report.
+- **The `meetings` recipe** (`pattern.nix`): `meeting-kit meetings --json` under pot, the workflow's calendar gate.
+- **`MEETING_KIT_INPUT` and `MEETING_KIT_WHY`**: `meeting-kit run` reads `--input` and `--why` from them when the
+  flag is not given, as it reads `MEETING_KIT_MEETING`, so a recipe's caller can pass triage its day and a briefing
+  its reason. The command requests both from pot.
+
+### Changed
+
+- `render --check` names the rendered paths from the repository's top (`changed: windmill/f/<folder>/…`), since it
+  now checks `.forgejo/` too.
+
+### Upgrading
+
+1. `just upgrade meeting-kit@<this release>` (0.y: tuteur takes it only by name), then `just meeting-render`. Without
+   `forgejo` in `meeting-kit.yaml`, nothing else changes; `just meeting-check` and `just check` pass.
+2. To move to Forgejo: add `forgejo` to `meeting-kit.yaml` (`runner`, `push.remote`, and `alertCommand` if the
+   runner has one; [docs/config.md](docs/config.md)). A hand-kept workflow of the same name must go first
+   (`git rm .forgejo/workflows/meeting-agents.yaml`): render never writes over a workflow it didn't render. Then
+   `just meeting-render` and commit `.forgejo/`.
+3. pot: the command now requests `MEETING_KIT_WHY` and `MEETING_KIT_INPUT`, and there is a new recipe, `meetings`.
+   Grant the changed command and the `meetings` recipe in the repository. The gate reads the calendar with the key
+   in `mcp.apiKey.env`, which the repository's requests already set for the agents.
+4. The runner keeps the workday's date under `${XDG_STATE_HOME:-$HOME/.local/state}/meeting-kit/`: its home must
+   persist between jobs.
+5. Secrets: the deploy key and known_hosts as Actions secrets (`MEETING_DEPLOY_KEY`, `KNOWN_HOSTS` by default).
+6. Merging the workflow to main turns its schedules on. During the cutover set `forgejo.scheduled: false` (manual
+   runs only) and try it by hand, with `dry_run` on, then a real run from main. Pause the Windmill schedules, then
+   drop `scheduled: false`, render, and merge: never both sides scheduled at once, or each agent runs twice.
+7. Done when `just meeting-check` and `just check` pass.
+
 ## v0.13.1 - 2026-11-29
 
 ### Changed

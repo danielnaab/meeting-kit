@@ -19,14 +19,17 @@ stderr, say what failed, and give the command that fixes it or tries again.
 | `meeting-kit write-scope --agent NAME BASE..TIP` | Check an agent's commits against its write scope, on the host, before a push (below) |
 | `meeting-kit meetings [--json] [--date YYYY-MM-DD] [--root DIR]` | List the day's meetings, by the ID `run meeting-briefing --meeting` takes |
 | `meeting-kit capture [--root DIR] [FILE]` | File a transcript (FILE, or stdin) in the vault and print its path |
-| `meeting-kit render [--root DIR] [--check]` | Write (or check) the repository's `windmill/` tree from `meeting-kit.yaml` |
+| `meeting-kit render [--root DIR] [--check]` | Write (or check) the repository's `windmill/` tree and Forgejo workflow from `meeting-kit.yaml` |
+| `meeting-kit report --workflow NAME --run ID --url URL [--alert-command CMD] RESULTS` | The Forgejo workflow's end: review its runs, alert the owner, fail on a failure (below) |
 | `meeting-kit version` | The kit's version |
 
 ## `meeting-kit meetings`
 
 Reads one day (`--date`, default today in `meeting-kit.yaml` `timezone`) of the calendar `calendar.id` through
 the calendar MCP server `mcp.servers.calendar`, with the key from the environment variable `mcp.apiKey.env`. It
-applies the rule the workday_start flow's calendar gate applies. All-day, cancelled, declined or free events, and
+applies the rule the workday_start flow's calendar gate applies. Under pot (the kit's `meetings` recipe, the
+Forgejo workflow's calendar gate), the run holds that key as the agents' runs do, through the command's requests.
+`MEETING_KIT_MCP_CONFIG` is claude's MCP config only; `meetings` does not read it. All-day, cancelled, declined or free events, and
 events with no other attendees, are not meetings to prepare for: they are listed under `dropped`, with the reason,
 and `--meeting` does not accept them. `--root` is the repository whose `meeting-kit.yaml` is read (default `.`).
 
@@ -135,8 +138,9 @@ run fails before the model runs. A run that commits ends `committed`; the commit
 `meeting-kit run meeting-synthesis --here` in pot's clone). `--keep` goes with a clone only.
 
 A recipe's words are fixed, so its inputs come from the environment when the flag is not given (an empty value is
-unset): `MEETING_KIT_MEETING` for `--meeting`, `MEETING_KIT_DRY_RUN` (`true` or `1`; `false` or `0`) for
-`--dry-run`, and `MEETING_KIT_MCP_CONFIG` for `--mcp-config` (under pot, `/run/pot/mcp.json`). Without either, the
+unset): `MEETING_KIT_MEETING` for `--meeting`, `MEETING_KIT_WHY` for `--why`, `MEETING_KIT_INPUT` for `--input`,
+`MEETING_KIT_DRY_RUN` (`true` or `1`; `false` or `0`) for `--dry-run`, and `MEETING_KIT_MCP_CONFIG` for
+`--mcp-config` (under pot, `/run/pot/mcp.json`). Without either, the
 runner writes claude's MCP config from `meeting-kit.yaml` `mcp`, the key header as a reference to `mcp.apiKey.env`.
 Without `--today`, today is the date in `meeting-kit.yaml` `timezone`. Logs go to stderr. The last stdout line is a JSON
 summary, `{agent, status, created, cost, output}`, plus `notices` and, for a failed run, `error`. `--dry-run`
@@ -181,3 +185,24 @@ Under pot, the workflow's host steps run it between `pot review ID --fetch` and 
 | 0 | Every change is inside the scope: `write-scope: meeting-synthesis: 1 commit in main..pot-1ac1/main, inside its write scope` |
 | 1 | A change is outside it: stderr names each path and why (`README.md (modified outside writes.modify)`) |
 | 2 | Usage, an unknown agent, or a range git can't read |
+
+## `meeting-kit report`
+
+```text
+meeting-kit report --workflow NAME --run ID --url URL [--alert-command CMD] RESULTS
+```
+
+The Forgejo workflow's last step ([forgejo.md](forgejo.md)): its helper collects what the runs returned into
+RESULTS, `{"kind": "run", "agent": NAME, "run": R}` or `{"kind": "workday", "gate": G, "triage": T, "briefings":
+[R, ...]}`, or a list of those (a scheduled tick: the workday, then synthesis), where each R is a runner summary, the gate's `meetings/1` listing, `null` for a step that didn't run, or
+`{"error": {"message", "step_id"}}` for one that failed. The review is the Windmill flows' (failures, and notices
+from runs that succeeded). With `--alert-command`, notices go out as one `MeetingAgentNotice` and failures as one
+`MeetingAgentFailed` (with URL), each as `CMD -s warning -l workflow=NAME -l run=ID ALERTNAME SUMMARY DESCRIPTION`;
+without it, as `::warning::` and `::error::` lines. The command gets 60 seconds; one that takes longer is stopped
+and counts as not sent.
+
+| Code | Meaning |
+|---|---|
+| 0 | Nothing failed, and any notice was sent |
+| 1 | A run failed, or an alert could not be sent (the notice is in the log) |
+| 2 | Usage, or RESULTS can't be read |

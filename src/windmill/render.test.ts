@@ -156,7 +156,7 @@ describe("meeting-kit render", () => {
     writeFileSync(join(root, "windmill/wmill-lock.yaml"), "z");
     const r = await cli([]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain("removed f/example_vault/old/gone.ts");
+    expect(r.out).toContain("removed windmill/f/example_vault/old/gone.ts");
     expect(existsSync(join(root, "windmill/f/example_vault/old"))).toBe(false);
     expect(readFileSync(join(root, "windmill/f/other/keep.ts"), "utf8")).toBe("y");
     expect(readFileSync(join(root, "windmill/wmill-lock.yaml"), "utf8")).toBe("z");
@@ -169,9 +169,9 @@ describe("meeting-kit render", () => {
     rmSync(join(root, "windmill/README.md"));
     const r = await cli(["--check"]);
     expect(r.code).toBe(1);
-    expect(r.err).toContain("changed: f/example_vault/agent/run.sh");
-    expect(r.err).toContain("missing: README.md");
-    expect(r.err).toContain("stale: f/example_vault/extra.ts");
+    expect(r.err).toContain("changed: windmill/f/example_vault/agent/run.sh");
+    expect(r.err).toContain("missing: windmill/README.md");
+    expect(r.err).toContain("stale: windmill/f/example_vault/extra.ts");
     expect(r.err).toContain("meeting-kit render");
   });
 
@@ -181,7 +181,7 @@ describe("meeting-kit render", () => {
     writeFileSync(path, readFileSync(path, "utf8").replace("America/New_York", "Europe/Berlin"));
     const r = await cli(["--check"]);
     expect(r.code).toBe(1);
-    expect(r.err).toContain("changed: f/example_vault/workday_start.schedule.yaml");
+    expect(r.err).toContain("changed: windmill/f/example_vault/workday_start.schedule.yaml");
   });
 
   test("the README's first line is the marker: the folder and the kit version", async () => {
@@ -204,7 +204,7 @@ describe("meeting-kit render", () => {
     expect(r.err).toContain("does not say meeting-kit rendered it");
     expect(readFileSync(join(root, "windmill/f/example_vault/theirs.ts"), "utf8")).toBe("x");
     expect(existsSync(join(root, "windmill/README.md"))).toBe(false);
-    expect((await cli(["--check"])).err).toContain("unmarked: f/example_vault/");
+    expect((await cli(["--check"])).err).toContain("unmarked: windmill/f/example_vault/");
   });
 
   test("a README rendered before the marker counts as one, so an upgrade renders over its folder", async () => {
@@ -224,10 +224,10 @@ describe("meeting-kit render", () => {
     writeFileSync(path, readFileSync(path, "utf8").replace("folder: example_vault", "folder: new_vault"));
     const c = await cli(["--check"]);
     expect(c.code).toBe(1);
-    expect(c.err).toContain("renamed: f/example_vault/ was rendered by meeting-kit, but windmill.folder is now new_vault");
+    expect(c.err).toContain("renamed: windmill/f/example_vault/ was rendered by meeting-kit, but windmill.folder is now new_vault");
     const r = await cli([]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toContain("removed f/example_vault/agent/run.sh");
+    expect(r.out).toContain("removed windmill/f/example_vault/agent/run.sh");
     expect(existsSync(join(root, "windmill/f/example_vault/agent/run.sh"))).toBe(false);
     expect(existsSync(join(root, "windmill/f/new_vault/agent/run.sh"))).toBe(true);
     expect((await cli(["--check"])).code).toBe(0);

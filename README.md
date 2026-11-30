@@ -1,6 +1,6 @@
 # meeting-kit
 
-Meeting agents for a Markdown work-memory vault, and the Windmill flows that run them. A repository pins the kit
+Meeting agents for a Markdown work-memory vault, and the Windmill flows or Forgejo Actions workflow that run them. A repository pins the kit
 (a [tuteur](https://github.com/danielnaab/tuteur) pattern), describes itself in `meeting-kit.yaml`, and keeps only its content and configuration.
 
 - **meeting-synthesis** turns a captured transcript into a synthesis note. It also updates the people notes it
@@ -19,7 +19,7 @@ commit, and the push. Nothing reaches the remote unless every change is in scope
 The vault follows the [notebook-kit](https://github.com/danielnaab/notebook-kit) layout, and the
 runner calls its `nb-index`, `check-kb`, and `check-tasks` tools (notebook-kit v2.0.0 or later). The flows expect a self-hosted
 [Windmill](https://www.windmill.dev/) whose agent worker mounts a checkout of the vault, as described in the
-rendered `windmill/README.md`.
+rendered `windmill/README.md`. The Forgejo workflow expects a host runner with pot ([docs/forgejo.md](docs/forgejo.md)).
 
 ## Use it
 
@@ -57,8 +57,9 @@ The kit is a [tuteur](https://github.com/danielnaab/tuteur) pattern. In the repo
    workspace *depends on* an imported one: `check-local: meeting-check` makes the whole justfile fail to parse
    there ("unknown dependency"). Call imported recipes from the recipe's body, as above.
 
-4. **Render the Windmill tree** with `just meeting-render`, then commit `windmill/`. `just check` now fails if
-   `windmill/` drifts from the config or from the pinned kit.
+4. **Render the Windmill tree** (and, with `forgejo` in the config, the Forgejo workflow) with
+   `just meeting-render`, then commit `windmill/` and `.forgejo/`. `just check` now fails if either drifts from the
+   config or from the pinned kit.
 
 5. **Deploy.** The host's Windmill sync pushes `windmill/f/<folder>/`. It needs the variables listed in the
    rendered `windmill/README.md`, under `f/<folder>/`.
@@ -75,7 +76,8 @@ To upgrade, run `just upgrade` (tuteur moves the submodule to the new tag), read
 
 ## More
 
-- [The command](docs/cli.md), [meeting-kit.yaml](docs/config.md), [the Windmill flows](docs/windmill.md).
+- [The command](docs/cli.md), [meeting-kit.yaml](docs/config.md), [the Windmill flows](docs/windmill.md),
+  [the Forgejo workflow](docs/forgejo.md).
 - Maintaining the kit: [AGENTS.md](AGENTS.md) and [docs/development.md](docs/development.md).
 
 ## License

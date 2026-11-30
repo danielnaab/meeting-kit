@@ -11,8 +11,14 @@
 #   recipes.<agent>        one fixed-word recipe per agent, `meeting-kit run <agent> --here`, which a schedule runs
 #                          as `pot dispatch --recipe <agent>`: the agent commits in pot's clone and never pushes.
 #                          Its inputs are variables, never words: MEETING_KIT_MEETING (meeting-briefing's
-#                          <date>/<uid>), MEETING_KIT_DRY_RUN (true or 1), MEETING_KIT_MCP_CONFIG (the MCP config's
-#                          path, such as pot's /run/pot/mcp.json).
+#                          <date>/<uid>) and MEETING_KIT_WHY (its one line), MEETING_KIT_INPUT (meeting-triage's
+#                          day, the calendar gate's JSON), MEETING_KIT_DRY_RUN (true or 1), MEETING_KIT_MCP_CONFIG
+#                          (the MCP config's path, such as pot's /run/pot/mcp.json).
+#   recipes.meetings       the calendar gate, `meeting-kit meetings --json`, which the Forgejo workflow runs as
+#                          `pot dispatch --recipe meetings`: the day's meetings/1 listing on stdout, from
+#                          meeting-kit.yaml's calendar server, with the key the run holds in mcp.apiKey.env, as
+#                          `run --meeting` reads it. A kit/1.2 recipe can't narrow its command's requests, so the
+#                          gate runs with the command's (the agents') reach, and uses only the calendar.
 # The command's reach beyond those variables (the model's and the MCP servers' hosts, credentials) is the
 # consumer's: `perSystem.kitArgs.meeting-kit.requests`, in kit/1's requests shape, merged into the command's.
 #
@@ -45,12 +51,19 @@ in
       access = "write";
       description = "Run a meeting agent in this checkout: it commits, and never pushes";
       requests = extra // {
-        env = [ "MEETING_KIT_MEETING" "MEETING_KIT_DRY_RUN" "MEETING_KIT_MCP_CONFIG" ] ++ (extra.env or [ ]);
+        env = [
+          "MEETING_KIT_MEETING" "MEETING_KIT_WHY" "MEETING_KIT_INPUT" "MEETING_KIT_DRY_RUN" "MEETING_KIT_MCP_CONFIG"
+        ] ++ (extra.env or [ ]);
       };
     };
     recipes = lib.genAttrs agents (agent: {
       run = "meeting-kit run ${agent} --here";
       description = "Run ${agent} here (a pot dispatch clone): commit, never push";
-    });
+    }) // {
+      meetings = {
+        run = "meeting-kit meetings --json";
+        description = "The calendar gate: list the day's meetings (meetings/1 JSON); no model, no commit";
+      };
+    };
   };
 }
