@@ -93,7 +93,7 @@ esac`);
   stub(join(stubs, "nix"), `echo "nix $*" >> "$S/log"; echo "${tools}"`);
   stub(join(tools, "bin/meeting-write-scope"), `echo "write-scope $*" >> "$S/log"; id="\${3#main..pot-}"; [ ! -e "$S/scope-fail-\${id%/main}" ]`);
   stub(join(tools, "bin/meeting-kit"), `exec bun "${KIT}/src/cli.ts" "$@"`);
-  stub(join(stubs, "send-alert"), `printf '%s\\0' "$@" >> "$S/alerts"; printf '\\036' >> "$S/alerts"`);
+  stub(join(stubs, "send-alert"), `opts() { while [ $# -gt 0 ]; do case "$1" in -s|-l) shift 2 ;; --) return 0 ;; -*) echo "unknown option $1" >&2; return 2 ;; *) shift ;; esac; done; }; opts "$@" || exit 2; printf '%s\\0' "$@" >> "$S/alerts"; printf '\\036' >> "$S/alerts"`);
 });
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -175,7 +175,7 @@ describe("one agent", () => {
     const r = await run(synthesisTick);
     expect(r.code, r.log).toBe(0);
     expect(alerts()).toEqual([
-      ["-s", "warning", "-l", "workflow=meeting-agents", "-l", "run=42", "MeetingAgentNotice", "Meeting agents: not a work meeting", "- not a work meeting"],
+      ["-s", "warning", "-l", "workflow=meeting-agents", "-l", "run=42", "--", "MeetingAgentNotice", "Meeting agents: not a work meeting", "- not a work meeting"],
     ]);
   });
 
@@ -183,7 +183,7 @@ describe("one agent", () => {
     scenario({ "meeting-synthesis": [{ out: [summary("meeting-synthesis", { status: "failed", error: "model timed out" })], rc: 1 }] });
     const r = await run(synthesisTick);
     expect(r.code).toBe(1);
-    expect(alerts().map((a) => a.slice(6, 8))).toEqual([["MeetingAgentFailed", "Meeting agents: meeting-synthesis failed: model timed out (pot run a001)"]]);
+    expect(alerts().map((a) => a.slice(7, 9))).toEqual([["MeetingAgentFailed", "Meeting agents: meeting-synthesis failed: model timed out (pot run a001)"]]);
     expect(log()).not.toContain("merge a001");
     expect(reported()).toBe(true);
   });
@@ -194,14 +194,14 @@ describe("one agent", () => {
     const r = await run(synthesisTick);
     expect(r.code).toBe(1);
     expect(log().some((l) => l.startsWith("merge") || l.startsWith("push"))).toBe(false);
-    expect(alerts()[0]![7]).toContain("outside its write scope");
+    expect(alerts()[0]![8]).toContain("outside its write scope");
   });
 
   test("pot starting no run is a failure", async () => {
     scenario({ "meeting-synthesis": [{ noRun: true }] });
     const r = await run(synthesisTick);
     expect(r.code).toBe(1);
-    expect(alerts()[0]![7]).toContain("pot dispatch started no run");
+    expect(alerts()[0]![8]).toContain("pot dispatch started no run");
   });
 
   test("without an alert command a failure still fails the job, in the log", async () => {
@@ -306,7 +306,7 @@ describe("the workday schedule", () => {
     const r = await run(workdayTick());
     expect(r.code).toBe(1);
     expect(dispatches().map((d) => d.recipe)).toEqual(["meetings"]);
-    expect(alerts()[0]![7]).toMatch(/triage failed: the gate's day is \d+ bytes, over the 102400/);
+    expect(alerts()[0]![8]).toMatch(/triage failed: the gate's day is \d+ bytes, over the 102400/);
   });
 
   test("gate, triage with the gate's day, then each briefing landed before the next starts; failures carry on", async () => {
@@ -339,9 +339,9 @@ describe("the workday schedule", () => {
     expect(d.every((x) => x.stdin === "" && x.env.DEPLOY_KEY === undefined)).toBe(true);
     expect(log().filter((l) => l.startsWith("push")).map((l) => l.split(" ")[3])).toEqual(["main=a003", "main=a005"]);
     const [notice, failure] = alerts();
-    expect(notice!.slice(6)).toEqual(["MeetingAgentNotice", "Meeting agents: 2 notices from meeting-agents", "- t1\n- b3"]);
-    expect(failure!.slice(6, 8)).toEqual(["MeetingAgentFailed", "Meeting agents: 1 of 3 briefing runs failed: 2026-11-30/u2: calendar moved (pot run a004)"]);
-    expect(failure![8]).toContain("Run: https://git.example.com/alex/example-vault/actions/runs/42");
+    expect(notice!.slice(7)).toEqual(["MeetingAgentNotice", "Meeting agents: 2 notices from meeting-agents", "- t1\n- b3"]);
+    expect(failure!.slice(7, 9)).toEqual(["MeetingAgentFailed", "Meeting agents: 1 of 3 briefing runs failed: 2026-11-30/u2: calendar moved (pot run a004)"]);
+    expect(failure![9]).toContain("Run: https://git.example.com/alex/example-vault/actions/runs/42");
   });
 
   test("past the job's briefing budget, no briefing starts; each one left is a failure the report names", async () => {
@@ -352,7 +352,7 @@ describe("the workday schedule", () => {
     const r = await run({ ...workdayTick(), MK_BRIEFING_BUDGET: "0" });
     expect(r.code).toBe(1);
     expect(dispatches().map((x) => x.recipe)).toEqual(["meetings", "meeting-triage"]);
-    expect(alerts()[0]![7]).toMatch(/2 of 2 briefing runs failed: 2026-11-30\/u1: not started: the job has used \d+ of its \d+ minutes for briefings/);
+    expect(alerts()[0]![8]).toMatch(/2 of 2 briefing runs failed: 2026-11-30\/u1: not started: the job has used \d+ of its \d+ minutes for briefings/);
   });
 
   test("the job log names the workday's date file, so the runner's home shows", async () => {
@@ -371,7 +371,7 @@ describe("the workday schedule", () => {
     expect(r.code).toBe(1);
     expect(dispatches().map((x) => x.main)).toEqual(["base", "base", "base", "base"]);
     expect(log()).toContain("reset base");
-    expect(alerts()[0]![7]).toContain("2026-11-30/u1: the push to main failed");
+    expect(alerts()[0]![8]).toContain("2026-11-30/u1: the push to main failed");
   });
 
   test("no meetings: no triage, and nothing to say", async () => {
@@ -389,7 +389,7 @@ describe("the workday schedule", () => {
     expect(r.code).toBe(1);
     expect(dispatches().map((x) => x.recipe)).toEqual(["meetings"]);
     expect(log()).toContain("review a001 --discard");
-    expect(alerts().map((a) => a[7])).toEqual(["Meeting agents: calendar gate failed: the gate listed no meetings/1 day (exit 1; pot run a001)"]);
+    expect(alerts().map((a) => a[8])).toEqual(["Meeting agents: calendar gate failed: the gate listed no meetings/1 day (exit 1; pot run a001)"]);
   });
 
   test("a dry workday runs the gate for real and dispatches the rest dry", async () => {

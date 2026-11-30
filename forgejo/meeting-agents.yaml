@@ -89,5 +89,5 @@ jobs:
           echo "::error::$msg"
           if [ -n "$MK_ALERT_COMMAND" ]; then
             timeout 60 "$MK_ALERT_COMMAND" -s warning -l "workflow=$MK_WORKFLOW" -l "run=$MK_RUN" \
-              MeetingAgentFailed "Meeting agents: the $MK_WORKFLOW job failed" "$msg"
+              -- MeetingAgentFailed "Meeting agents: the $MK_WORKFLOW job failed" "$msg"
           fi
