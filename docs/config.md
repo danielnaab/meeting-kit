@@ -25,8 +25,8 @@ Three parts of the kit read the file:
   reaches the next run.
 - **`meeting-kit meetings`** (also workday_start's calendar gate), **and the runner for `--meeting`,** read
   `calendar`, `timezone`, and `mcp.servers.calendar` with `mcp.apiKey` to read the day's meetings
-  ([cli.md](cli.md)). The key comes from the environment variable `mcp.apiKey.env`. Under pot
-  (`MEETING_KIT_MCP_CONFIG` set), the calendar server and its key come from that MCP config instead.
+  ([cli.md](cli.md)). The key comes from the environment variable `mcp.apiKey.env`. Under pot, the run
+  holds that variable through the command's requests (`perSystem.kitArgs.meeting-kit.requests`).
 - **`meeting-kit render`** reads only what Windmill and Forgejo must have fixed: `windmill` (folder, mount, claude
   config dir, schedules, webhook, model fallback), `forgejo` ([forgejo.md](forgejo.md)), `timezone` for the
   schedules, and `mcp.apiKey`'s variable and environment name for the runner script. A change to those needs
@@ -65,7 +65,7 @@ Three parts of the kit read the file:
 | `forgejo.scheduled` | no | `false`: manual runs only, no schedule and no push trigger, for a cutover while another side runs the schedules. Default: `true`. |
 | `forgejo.workflow` | no | The workflow's name and file name, and its concurrency group. Default: `meeting-agents`. |
 | `forgejo.toolsFlake` | no | The repository's tools flake, a directory inside it, built as `path:` for `meeting-kit` and `meeting-write-scope`. Default: `nix/agent-tools`. |
-| `forgejo.schedules.synthesis`, `.workdayStart` | no | As `windmill.schedules` (six fields, in `timezone`), which they default to. `render` converts them to UTC ([forgejo.md](forgejo.md#schedules)). |
+| `forgejo.schedules.synthesis`, `.workdayStart` | no | As `windmill.schedules` (six fields, in `timezone`), which they default to. The synthesis tick is the workflow's one schedule, converted to UTC; the workday start is one time a day, which each tick checks ([forgejo.md](forgejo.md#schedules)). |
 
 ## The calendar tool
 

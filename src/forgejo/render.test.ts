@@ -33,11 +33,13 @@ describe("the rendered workflow", () => {
     expect(files.get(HELPER)).toBe(readFileSync(join(import.meta.dir, "../../forgejo/agents.sh"), "utf8"));
   });
 
-  test("schedules: the Windmill ones in UTC; the local-hour one fires at both DST hours and the job checks", () => {
-    expect(on.schedule).toEqual([{ cron: "7,22,37,52 * * * *" }, { cron: "0 10,11 * * *" }]);
+  test("one schedule, the synthesis tick in UTC; the workday's weekdays and window, which each tick checks", () => {
+    // Forgejo's schedule payload doesn't say which cron fired: one schedule, so it needn't.
+    expect(on.schedule).toEqual([{ cron: "7,22,37,52 * * * *" }]);
     const env = step("Run the meeting agents").env;
-    expect(env).toMatchObject({ MK_SYNTHESIS_CRON: "7,22,37,52 * * * *", MK_SYNTHESIS_LOCAL: "", MK_WORKDAY_CRON: "0 10,11 * * *", MK_WORKDAY_LOCAL: "6 1,2,3,4,5" });
-    expect(job.env.TZ).toBe("America/New_York");
+    expect(env).toMatchObject({ MK_WORKDAY_DAYS: "1,2,3,4,5", MK_WORKDAY_START: "0600", MK_WORKDAY_UNTIL: "1200" });
+    expect(JSON.stringify(wf)).not.toContain("event.schedule");
+    expect(job.env).toMatchObject({ TZ: "America/New_York", MK_REPOSITORY: "${{ github.repository }}" });
   });
 
   test("a push to main that touches a dated transcript, and only that, runs synthesis", () => {
@@ -67,10 +69,12 @@ describe("the rendered workflow", () => {
     expect(job["runs-on"]).toBe("pot-run");
   });
 
-  test("the checkout fetches the event's commit with the job token, as main, with submodules", () => {
+  test("the checkout: main as it is now (the dispatched commit for a manual run), with the job token and submodules", () => {
     const s = step("Checkout");
-    expect(s.env).toEqual({ REPO_URL: "${{ github.server_url }}/${{ github.repository }}", SHA: "${{ github.sha }}", TOKEN: "${{ github.token }}" });
-    expect(s.run).toContain('git checkout -q --force -B main "$SHA"');
+    expect(s.env).toEqual({ EVENT: "${{ github.event_name }}", REPO_URL: "${{ github.server_url }}/${{ github.repository }}", SHA: "${{ github.sha }}", TOKEN: "${{ github.token }}" });
+    expect(s.run).toContain('[ "$EVENT" = workflow_dispatch ] || ref=refs/heads/main');
+    expect(s.run).toContain('fetch -q --no-tags origin "$ref"');
+    expect(s.run).toContain("git checkout -q --force -B main FETCH_HEAD");
     expect(s.run).toContain("git submodule update -q --init");
   });
 
@@ -79,7 +83,6 @@ describe("the rendered workflow", () => {
     expect(s.run).toBe("bash .forgejo/meeting-kit/agents.sh");
     expect(s.env).toMatchObject({
       EVENT: "${{ github.event_name }}",
-      SCHEDULE: "${{ github.event.schedule }}",
       REF: "${{ github.ref }}",
       INPUT_AGENT: "${{ inputs.agent }}",
       INPUT_DRY_RUN: "${{ inputs.dry_run }}",
@@ -95,7 +98,7 @@ describe("the rendered workflow", () => {
 
   test("a job that failed before its report still reaches the owner, once", () => {
     const s = step("Tell the owner the job failed");
-    expect(s.if).toBe("failure()");
+    expect(s.if).toBe("failure() || cancelled()");
     expect(s.run).toContain('[ ! -e "$RUNNER_TEMP/meeting-kit-reported" ] || exit 0');
     expect(s.run).toContain('"$MK_ALERT_COMMAND" -s warning -l "workflow=$MK_WORKFLOW" -l "run=$MK_RUN"');
     expect(s.run).toContain("MeetingAgentFailed");
@@ -117,12 +120,15 @@ describe("the rendered workflow", () => {
 });
 
 describe("what render refuses", () => {
-  test("a schedule Forgejo can't fire, or two that fire alike", () => {
+  test("a schedule the workflow can't keep: one Forgejo can't fire, a tick with no one UTC form, a workday twice a day", () => {
     const c = example();
     c.forgejo!.schedules.synthesis = "0 0 6 1 * *";
     expect(() => forgejoValues(c, 2026)).toThrow(/forgejo\.schedules\.synthesis.*day of month/);
-    c.forgejo!.schedules.synthesis = c.forgejo!.schedules.workdayStart;
-    expect(() => forgejoValues(c, 2026)).toThrow(/both 0 10,11 \* \* \* in UTC/);
+    c.forgejo!.schedules.synthesis = "0 0 6 * * *";
+    expect(() => forgejoValues(c, 2026)).toThrow(/has no one UTC form in America\/New_York/);
+    c.forgejo!.schedules.synthesis = "0 7/15 * * * *";
+    c.forgejo!.schedules.workdayStart = "0 0 6,12 * * 1-5";
+    expect(() => forgejoValues(c, 2026)).toThrow(/workdayStart.*one hour and one minute/);
   });
   test("a value that would break out of its string", () => {
     const c = example();

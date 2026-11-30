@@ -9,7 +9,6 @@
  * The listing is the versioned `meetings/1` shape (docs/cli.md). A change that would break a reader gets a new
  * schema name, `meetings/2`; a new optional field does not.
  */
-import { readFileSync } from "node:fs";
 import { day, todayIn, type Day, type Dropped, type Meeting as CalendarMeeting } from "./calendar.ts";
 import { mcpClient, type McpClient } from "./mcp.ts";
 import type { MeetingKitConfig } from "../config/config.ts";
@@ -65,51 +64,12 @@ export class CalendarSetupError extends Error {}
 
 /** The calendar server's client, from the config and the key in the configured environment variable. */
 export function calendarClient(config: MeetingKitConfig, env: Record<string, string | undefined>): McpClient {
-  const { url, headers } = calendarEndpoint(config, env);
-  return mcpClient(url, headers, "meeting-kit");
-}
-
-/**
- * Where the calendar server is, and the headers that authenticate to it. With MEETING_KIT_MCP_CONFIG (under pot,
- * /run/pot/mcp.json), its `calendar` server, the agents' own: its url, and its headers with each `${NAME}` taken from
- * the environment, as Claude would expand them. Otherwise meeting-kit.yaml's `mcp.servers.calendar`, with the key
- * from the environment variable `mcp.apiKey.env`.
- */
-export function calendarEndpoint(config: MeetingKitConfig, env: Record<string, string | undefined>): { url: string; headers: Record<string, string> } {
-  const file = env.MEETING_KIT_MCP_CONFIG;
-  if (file) return fileEndpoint(file, env);
   const server = config.mcp.servers.calendar;
   if (!server) throw new CalendarSetupError("meeting-kit.yaml has no mcp.servers.calendar: add the calendar server's url there");
   const { header, env: name } = config.mcp.apiKey;
   const key = env[name];
   if (!key) throw new CalendarSetupError(`${name} is not set: the calendar server's key (meeting-kit.yaml mcp.apiKey.env). Set it and run the command again`);
-  return { url: server.url, headers: { [header]: key } };
-}
-
-function fileEndpoint(file: string, env: Record<string, string | undefined>): { url: string; headers: Record<string, string> } {
-  const where = `the MCP config at ${file} (MEETING_KIT_MCP_CONFIG)`;
-  let parsed: any;
-  try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
-  } catch (err) {
-    // Never echo the file: it may hold credentials.
-    throw new CalendarSetupError(`cannot read ${where}: ${err instanceof SyntaxError ? "not valid JSON" : (err as Error).message}`);
-  }
-  const server = parsed?.mcpServers?.calendar;
-  if (!server || typeof server.url !== "string") throw new CalendarSetupError(`${where} has no calendar server: grant the run the calendar MCP server`);
-  if (server.headersHelper !== undefined) {
-    throw new CalendarSetupError(`${where}: its calendar server's key comes through a headersHelper, which meeting-kit does not run; give the key by environment (pot: via = "env")`);
-  }
-  const headers: Record<string, string> = {};
-  for (const [name, value] of Object.entries((server.headers ?? {}) as Record<string, unknown>)) {
-    if (typeof value !== "string") continue;
-    headers[name] = value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, v: string) => {
-      const set = env[v];
-      if (!set) throw new CalendarSetupError(`${v} is not set: ${where} names it in the calendar server's ${name} header`);
-      return set;
-    });
-  }
-  return { url: server.url, headers };
+  return mcpClient(server.url, { [header]: key }, "meeting-kit");
 }
 
 export function today(config: MeetingKitConfig, now = new Date()): string {

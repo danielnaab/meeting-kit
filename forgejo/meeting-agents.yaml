@@ -5,10 +5,9 @@ name: "{{workflow}}"
 on:
   # scheduled: begin (render drops the schedules and the push trigger when forgejo.scheduled is false)
   schedule:
-    # UTC. Where the local hour moves with daylight saving time, every UTC hour it can be; the job checks the local
-    # hour (forgejo.schedules, default windmill.schedules, in timezone).
+    # One schedule, in UTC: the synthesis tick (forgejo.schedules.synthesis). Each tick first starts the workday when
+    # it is due (forgejo.schedules.workdayStart's weekdays and time, in timezone, once a day), then synthesizes.
     - cron: "{{synthesis_cron}}"
-    - cron: "{{workday_cron}}"
   push:
     # A dated transcript added or changed on main. The agents' own pushes never touch these paths.
     branches: [main]
@@ -42,46 +41,51 @@ jobs:
       TZ: "{{timezone}}"
       GIT_PAGER: cat
       MK_WORKFLOW: "{{workflow}}"
+      MK_REPOSITORY: "${% github.repository %}"
       MK_RUN: "${% github.run_number %}"
       MK_RUN_URL: "${% github.server_url %}/${% github.repository %}/actions/runs/${% github.run_number %}"
       MK_ALERT_COMMAND: "{{alert_command}}"
     steps:
       - name: Checkout
+        # A manual run checks out the commit it was dispatched at; a schedule or a push, main as it is now (a queued
+        # run's event commit may be behind it, and the runs land on main).
         env:
+          EVENT: "${% github.event_name %}"
           REPO_URL: "${% github.server_url %}/${% github.repository %}"
           SHA: "${% github.sha %}"
           TOKEN: "${% github.token %}"
         run: |
           set -euo pipefail
+          ref="$SHA"
+          [ "$EVENT" = workflow_dispatch ] || ref=refs/heads/main
           git init -q .
           git remote add origin "$REPO_URL.git"
-          git -c "http.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --no-tags origin "$SHA"
-          git checkout -q --force -B main "$SHA"
+          git -c "http.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --no-tags origin "$ref"
+          git checkout -q --force -B main FETCH_HEAD
           git submodule update -q --init
       - name: Run the meeting agents
         env:
           EVENT: "${% github.event_name %}"
-          SCHEDULE: "${% github.event.schedule %}"
           REF: "${% github.ref %}"
           INPUT_AGENT: "${% inputs.agent %}"
           INPUT_MEETING: "${% inputs.meeting %}"
           INPUT_DRY_RUN: "${% inputs.dry_run %}"
           DEPLOY_KEY: "${% secrets.{{key_secret}} %}"
           KNOWN_HOSTS: "${% secrets.{{known_hosts_secret}} %}"
-          MK_SYNTHESIS_CRON: "{{synthesis_cron}}"
-          MK_SYNTHESIS_LOCAL: "{{synthesis_local}}"
-          MK_WORKDAY_CRON: "{{workday_cron}}"
-          MK_WORKDAY_LOCAL: "{{workday_local}}"
+          MK_WORKDAY_DAYS: "{{workday_days}}"
+          MK_WORKDAY_START: "{{workday_start}}"
+          MK_WORKDAY_UNTIL: "{{workday_until}}"
           MK_TOOLS_FLAKE: "{{tools_flake}}"
           MK_PUSH_REMOTE: "{{push_remote}}"
         run: bash .forgejo/meeting-kit/agents.sh
       - name: Tell the owner the job failed
-        # Only when the job failed before `meeting-kit report` could say so (checkout, tools, a bad dispatch).
-        if: failure()
+        # Only when the job failed, or was cancelled, before `meeting-kit report` could say so (checkout, tools, a bad
+        # dispatch, a timeout).
+        if: failure() || cancelled()
         run: |
           set -euo pipefail
           [ ! -e "$RUNNER_TEMP/meeting-kit-reported" ] || exit 0
-          msg="The $MK_WORKFLOW job failed before its runs were reviewed; its log says why. Run: $MK_RUN_URL"
+          msg="The $MK_WORKFLOW job failed or was cancelled before its runs were reviewed; its log says why. Run: $MK_RUN_URL"
           echo "::error::$msg"
           if [ -n "$MK_ALERT_COMMAND" ]; then
             "$MK_ALERT_COMMAND" -s warning -l "workflow=$MK_WORKFLOW" -l "run=$MK_RUN" \

@@ -27,10 +27,9 @@ stderr, say what failed, and give the command that fixes it or tries again.
 
 Reads one day (`--date`, default today in `meeting-kit.yaml` `timezone`) of the calendar `calendar.id` through
 the calendar MCP server `mcp.servers.calendar`, with the key from the environment variable `mcp.apiKey.env`. It
-applies the rule the workday_start flow's calendar gate applies. With `MEETING_KIT_MCP_CONFIG` set (under pot,
-`/run/pot/mcp.json`; the kit's `meetings` recipe is the Forgejo workflow's calendar gate), the calendar server is
-that config's `calendar` server, with its headers' `${VAR}` references read from the environment, and no
-`mcp.apiKey.env` is needed. A server whose key comes through a `headersHelper` is refused. All-day, cancelled, declined or free events, and
+applies the rule the workday_start flow's calendar gate applies. Under pot (the kit's `meetings` recipe, the
+Forgejo workflow's calendar gate), the run holds that key as the agents' runs do, through the command's requests.
+`MEETING_KIT_MCP_CONFIG` is claude's MCP config only; `meetings` does not read it. All-day, cancelled, declined or free events, and
 events with no other attendees, are not meetings to prepare for: they are listed under `dropped`, with the reason,
 and `--meeting` does not accept them. `--root` is the repository whose `meeting-kit.yaml` is read (default `.`).
 
@@ -195,11 +194,12 @@ meeting-kit report --workflow NAME --run ID --url URL [--alert-command CMD] RESU
 
 The Forgejo workflow's last step ([forgejo.md](forgejo.md)): its helper collects what the runs returned into
 RESULTS, `{"kind": "run", "agent": NAME, "run": R}` or `{"kind": "workday", "gate": G, "triage": T, "briefings":
-[R, ...]}`, where each is a runner summary, the gate's `meetings/1` listing, `null` for a step that didn't run, or
+[R, ...]}`, or a list of those (a scheduled tick: the workday, then synthesis), where each R is a runner summary, the gate's `meetings/1` listing, `null` for a step that didn't run, or
 `{"error": {"message", "step_id"}}` for one that failed. The review is the Windmill flows' (failures, and notices
 from runs that succeeded). With `--alert-command`, notices go out as one `MeetingAgentNotice` and failures as one
 `MeetingAgentFailed` (with URL), each as `CMD -s warning -l workflow=NAME -l run=ID ALERTNAME SUMMARY DESCRIPTION`;
-without it, as `::warning::` and `::error::` lines.
+without it, as `::warning::` and `::error::` lines. The command gets 60 seconds; one that takes longer is stopped
+and counts as not sent.
 
 | Code | Meaning |
 |---|---|

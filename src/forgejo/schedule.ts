@@ -1,8 +1,9 @@
 /**
- * A Windmill schedule (six cron fields with seconds, in meeting-kit.yaml `timezone`) as a Forgejo Actions one (five
- * fields, always UTC). A zone with daylight saving time has no single UTC hour for a local one, so the workflow fires
- * at every UTC hour the local hour can be (`cron`), and the job checks the local hour and weekday of the slot that
- * fired (`local`, "HOURS DAYS", empty when the cron is exact). docs/forgejo.md, "Schedules".
+ * Windmill schedules (six cron fields with seconds, in meeting-kit.yaml `timezone`) for the Forgejo workflow
+ * (docs/forgejo.md, "Schedules"). `forgejoSchedule` is a schedule as Forgejo's five fields, always UTC; a zone with
+ * daylight saving time has no single UTC hour for a local one, so it then fires at every UTC hour the local hour can
+ * be (`cron`) and says what a job would have to check (`local`). The workflow's one schedule, the synthesis tick, must
+ * be exact (`local` empty). `workdayWindow` is the workday schedule as the window each tick checks.
  *
  * Kept to what the kit's schedules use: seconds 0, any minute, hour and weekday fields, day of month and month `*`,
  * numbers only, and zones whose offsets are whole hours.
@@ -68,4 +69,39 @@ export function forgejoSchedule(cron6: string, timeZone: string, year = new Date
   const exact = zone.length === 1 && !allHours && (allDays || shifted.every((h) => h >= 0 && h < 24));
   if (exact) return { cron: `${mins} ${utcHours} * * ${allDays ? "*" : list(days)}`, local: "" };
   return { cron: `${mins} ${utcHours} * * *`, local: `${allHours ? "*" : list(hours)} ${allDays ? "*" : list(days)}` };
+}
+
+/** How long after its start time a missed workday may still start (a runner that was down; a queue). */
+export const WORKDAY_WINDOW_HOURS = 6;
+
+export interface WorkdayWindow {
+  /** Cron weekdays (0 = Sunday), comma-separated. */
+  days: string;
+  /** HHMM, local: the earliest a tick starts the workday. */
+  start: string;
+  /** HHMM, local, exclusive (2400 at most): the latest. */
+  until: string;
+}
+
+/**
+ * The workday schedule (six fields, local time, one time a day) as the window the synthesis tick checks: Forgejo's
+ * schedule payload doesn't say which cron fired, so the workflow has one schedule, and each tick starts the workday
+ * once a day on these weekdays, from the start time until WORKDAY_WINDOW_HOURS later.
+ */
+export function workdayWindow(cron6: string): WorkdayWindow {
+  const fields = cron6.trim().split(/\s+/);
+  if (fields.length !== 6) throw new ScheduleError(`${cron6}: a Windmill schedule has six fields`);
+  const [seconds, minute, hour, dom, month, dow] = fields as [string, string, string, string, string, string];
+  if (seconds !== "0") throw new ScheduleError(`${cron6}: Forgejo schedules have no seconds; use 0`);
+  if (dom !== "*" || month !== "*") throw new ScheduleError(`${cron6}: day of month and month must be *`);
+  const minutes = expandField(minute, 0, 59);
+  const hours = expandField(hour, 0, 23);
+  if (minutes.length !== 1 || hours.length !== 1) throw new ScheduleError(`${cron6}: the workday starts once a day: one hour and one minute`);
+  const hhmm = (n: number) => String(n).padStart(4, "0");
+  const start = hours[0]! * 100 + minutes[0]!;
+  return {
+    days: expandField(dow, 0, 7, true).join(","),
+    start: hhmm(start),
+    until: hhmm(Math.min(start + WORKDAY_WINDOW_HOURS * 100, 2400)),
+  };
 }

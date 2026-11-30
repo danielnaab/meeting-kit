@@ -106,6 +106,36 @@ describe("the workday", () => {
   });
 });
 
+describe("a scheduled tick: the workday, then synthesis, in one list", () => {
+  test("their notices go in one alert, their failures in another", async () => {
+    const r = await report(
+      [
+        { kind: "workday", gate: { meetings: [] }, triage: null, briefings: [] },
+        { kind: "run", agent: "meeting-synthesis", run: { ...ok("meeting-synthesis", { notices: ["s1"] }) } },
+        { kind: "run", agent: "meeting-triage", run: failed("meeting-triage", "x") },
+      ],
+      alertCommand(),
+    );
+    expect(r.code).toBe(1);
+    expect(sent().map((a) => a.slice(6, 8))).toEqual([
+      ["MeetingAgentNotice", "Meeting agents: s1"],
+      ["MeetingAgentFailed", "Meeting agents: meeting-triage failed: x"],
+    ]);
+  });
+});
+
+test("an alert command that hangs is stopped, and counts as not sent", async () => {
+  const path = join(dir, "hang");
+  writeFileSync(path, `#!${BASH}\nsleep 30\n`);
+  chmodSync(path, 0o755);
+  const file = join(dir, "results.json");
+  writeFileSync(file, JSON.stringify({ kind: "run", agent: "meeting-synthesis", run: ok("meeting-synthesis", { notices: ["n1"] }) }));
+  const out: string[] = [];
+  const code = await main(["--workflow", "w", "--run", "1", "--url", "u", "--alert-command", path, file], { stdout: (s) => void out.push(s), stderr: (s) => void out.push(s), alertTimeoutMs: 200 });
+  expect(code).toBe(1);
+  expect(out.join("\n")).toMatch(/could not send 1 notice \(.*timed out.*\): n1/);
+});
+
 test("bad arguments or results exit 2", async () => {
   expect((await main([], { stdout: () => {}, stderr: () => {} }))).toBe(2);
   const r = await report({ kind: "other" });

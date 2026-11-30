@@ -15,8 +15,10 @@
 #                          day, the calendar gate's JSON), MEETING_KIT_DRY_RUN (true or 1), MEETING_KIT_MCP_CONFIG
 #                          (the MCP config's path, such as pot's /run/pot/mcp.json).
 #   recipes.meetings       the calendar gate, `meeting-kit meetings --json`, which the Forgejo workflow runs as
-#                          `pot dispatch --recipe meetings`: the day's meetings/1 listing on stdout, through the
-#                          calendar server in MEETING_KIT_MCP_CONFIG. It reaches nothing the agents don't.
+#                          `pot dispatch --recipe meetings`: the day's meetings/1 listing on stdout, from
+#                          meeting-kit.yaml's calendar server, with the key the run holds in mcp.apiKey.env, as
+#                          `run --meeting` reads it. A kit/1.2 recipe can't narrow its command's requests, so the
+#                          gate runs with the command's (the agents') reach, and uses only the calendar.
 # The command's reach beyond those variables (the model's and the MCP servers' hosts, credentials) is the
 # consumer's: `perSystem.kitArgs.meeting-kit.requests`, in kit/1's requests shape, merged into the command's.
 #

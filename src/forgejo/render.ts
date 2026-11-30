@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { AGENTS, ConfigError, type MeetingKitConfig } from "../config/config.ts";
 import { fill, readTree, TemplateError, type Files } from "../render/tree.ts";
 import { agentEnum } from "../windmill/render.ts";
-import { forgejoSchedule, ScheduleError } from "./schedule.ts";
+import { forgejoSchedule, ScheduleError, workdayWindow, type WorkdayWindow } from "./schedule.ts";
 
 /** The kit's forgejo/ directory. */
 export const KIT_FORGEJO = join(import.meta.dir, "../../forgejo");
@@ -53,19 +53,23 @@ export function workflowPath(config: MeetingKitConfig): string | null {
 export function forgejoValues(config: MeetingKitConfig, year?: number): Record<string, string> {
   const f = config.forgejo!;
   const errors: string[] = [];
-  const schedule = (key: "synthesis" | "workdayStart") => {
-    try {
-      return forgejoSchedule(f.schedules[key], config.timezone, year);
-    } catch (err) {
-      if (!(err instanceof ScheduleError)) throw err;
-      errors.push(`forgejo.schedules.${key} (default: windmill.schedules.${key}): ${err.message}`);
-      return { cron: "", local: "" };
+  const where = (key: string) => `forgejo.schedules.${key} (default: windmill.schedules.${key})`;
+  let synthesis = { cron: "", local: "" };
+  let workday: WorkdayWindow = { days: "", start: "", until: "" };
+  try {
+    synthesis = forgejoSchedule(f.schedules.synthesis, config.timezone, year);
+    if (synthesis.local) {
+      errors.push(`${where("synthesis")}: ${f.schedules.synthesis} has no one UTC form in ${config.timezone}; the workflow's one schedule must (every hour, any minutes)`);
     }
-  };
-  const synthesis = schedule("synthesis");
-  const workday = schedule("workdayStart");
-  if (synthesis.cron && synthesis.cron === workday.cron) {
-    errors.push(`forgejo.schedules: synthesis and workdayStart are both ${synthesis.cron} in UTC; the job tells them apart by it`);
+  } catch (err) {
+    if (!(err instanceof ScheduleError)) throw err;
+    errors.push(`${where("synthesis")}: ${err.message}`);
+  }
+  try {
+    workday = workdayWindow(f.schedules.workdayStart);
+  } catch (err) {
+    if (!(err instanceof ScheduleError)) throw err;
+    errors.push(`${where("workdayStart")}: ${err.message}`);
   }
   const plain: [string, string, string][] = [
     ["workflow", f.workflow, "forgejo.workflow"],
@@ -82,9 +86,9 @@ export function forgejoValues(config: MeetingKitConfig, year?: number): Record<s
   return {
     ...Object.fromEntries(plain.map(([name, value]) => [name, value])),
     synthesis_cron: synthesis.cron,
-    synthesis_local: synthesis.local,
-    workday_cron: workday.cron,
-    workday_local: workday.local,
+    workday_days: workday.days,
+    workday_start: workday.start,
+    workday_until: workday.until,
     agent_options: agentEnum([...AGENTS, WORKDAY]),
   };
 }

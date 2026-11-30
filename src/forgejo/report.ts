@@ -3,7 +3,7 @@
  * (forgejo/agents.sh runs it): what the runs it collected in RESULTS add up to, and how the owner hears about it.
  *
  * RESULTS is JSON, `{"kind": "run", "agent": NAME, "run": R}` or `{"kind": "workday", "gate": G, "triage": T,
- * "briefings": [R...]}`. Each R is a runner summary (src/runner/runner.ts RunSummary), the gate's meetings/1
+ * "briefings": [R...]}`, or a list of them (a scheduled tick: the workday, then synthesis). Each R is a runner summary (src/runner/runner.ts RunSummary), the gate's meetings/1
  * listing, null for a step that did not run, or `{"error": {"message", "step_id"}}` for one that failed: the shapes
  * the Windmill flows have, so the rule is the same one, windmill/f/meeting_kit/shared/review.ts.
  *
@@ -28,10 +28,16 @@ const MAX_DESCRIPTION = 2000;
 export interface ReportDeps {
   stdout: (line: string) => void;
   stderr: (line: string) => void;
+  /** How long the alert command may take (default 60 s): a hung one is stopped and counts as not sent. */
+  alertTimeoutMs?: number;
 }
 
 /** The review of a results file. Throws on a shape it doesn't know. */
 export function review(results: any): Review {
+  if (Array.isArray(results)) {
+    const parts = results.map(review);
+    return { problems: parts.flatMap((p) => p.problems), notices: parts.flatMap((p) => p.notices) };
+  }
   if (results?.kind === "run" && typeof results.agent === "string") {
     const run = results.run ?? null;
     return { problems: isFailure(run) ? [`${results.agent} failed: ${failureMessage(run)}`] : [], notices: runnerNotices(run) };
@@ -75,7 +81,9 @@ export async function main(argv: string[], deps: ReportDeps): Promise<number> {
   const command = values["alert-command"];
   const labels = ["-l", `workflow=${workflow}`, "-l", `run=${run}`];
   const send = (name: string, summary: string, description: string) => {
-    const p = Bun.spawnSync([command!, "-s", "warning", ...labels, name, summary, description], { stdout: "pipe", stderr: "pipe" });
+    const timeout = deps.alertTimeoutMs ?? 60_000;
+    const p = Bun.spawnSync([command!, "-s", "warning", ...labels, name, summary, description], { stdout: "pipe", stderr: "pipe", timeout, killSignal: "SIGKILL" });
+    if (p.exitCode === null || p.signalCode) throw new Error(`${command} timed out after ${timeout / 1000} s and was stopped`);
     if (p.exitCode !== 0) {
       const why = `${p.stderr.toString()}${p.stdout.toString()}`.trim().replace(/\s*\n\s*/g, " / ");
       throw new Error(`${command} exited ${p.exitCode}${why ? `: ${why}` : ""}`);

@@ -42,8 +42,10 @@ interface Dispatch {
   noRun?: boolean;
 }
 
+/** Each recipe's dispatches, in order. A schedule tick ends with synthesis: unless given, it finds nothing to do. */
 function scenario(s: Record<string, Dispatch[]>) {
-  writeFileSync(join(state, "scenario.json"), JSON.stringify(s));
+  const nothing = { out: [{ agent: "meeting-synthesis", status: "nothing-to-do", created: [], cost: null, output: null }] };
+  writeFileSync(join(state, "scenario.json"), JSON.stringify({ "meeting-synthesis": Array(8).fill(nothing), ...s }));
 }
 
 beforeEach(() => {
@@ -109,7 +111,9 @@ async function run(env: Record<string, string>) {
       MK_RUN: "42",
       MK_RUN_URL: "https://git.example.com/alex/example-vault/actions/runs/42",
       REF: "refs/heads/main",
-      SCHEDULE: "",
+      MK_REPOSITORY: "alex/example-vault",
+      // A Monday afternoon in New York: no workday start, unless a test says otherwise.
+      MK_NOW: at("2026-11-30T20:00:00Z"),
       INPUT_AGENT: "",
       INPUT_MEETING: "",
       INPUT_DRY_RUN: "",
@@ -131,8 +135,11 @@ const alerts = (): string[][] => read("alerts").split("\x1e").filter(Boolean).ma
 const reported = () => existsSync(join(runnerTemp, "meeting-kit-reported"));
 
 const summary = (agent: string, extra: object = {}) => ({ agent, status: "committed", created: [], cost: 0.1, output: null, ...extra });
-const synthesisTick = { EVENT: "schedule", SCHEDULE: RENDERED_ENV.MK_SYNTHESIS_CRON! };
-const workdayTick = (now: string) => ({ EVENT: "schedule", SCHEDULE: RENDERED_ENV.MK_WORKDAY_CRON!, MK_NOW: at(now) });
+const synthesisTick = { EVENT: "schedule" };
+/** A schedule tick inside the workday's window: 06:07 in New York on Monday 2026-11-30. */
+const workdayTick = (now = "2026-11-30T11:07:00Z") => ({ EVENT: "schedule", MK_NOW: at(now) });
+const startedFile = () => join(dir, ".local/state/meeting-kit/alex/example-vault/meeting-agents/workday-started");
+const started = () => (existsSync(startedFile()) ? readFileSync(startedFile(), "utf8").trim() : null);
 const listing = (uids: string[]) => ({ schema: "meetings/1", date: "2026-11-30", calendar: "c", meetings: uids.map((uid) => ({ id: `2026-11-30/${uid}`, uid })), dropped: [] });
 
 describe("one agent", () => {
@@ -233,22 +240,56 @@ describe("a manual run", () => {
 });
 
 describe("the workday schedule", () => {
-  test("fires at both UTC hours; runs only at 06:00 New York time on a weekday, also when it starts late", async () => {
-    scenario({ meetings: [{ out: [listing([])] }, { out: [listing([])] }, { out: [listing([])] }] });
+  test("each tick starts the workday once a day: a weekday, from 06:00 until noon New York time, then synthesizes", async () => {
+    scenario({ meetings: Array(4).fill({ out: [listing([])] }) });
     const cases: [string, boolean][] = [
-      ["2026-11-30T10:00:05Z", false], // 05:00 EST
-      ["2026-11-30T11:00:05Z", true], // 06:00 EST
-      ["2026-11-30T11:50:00Z", true], // queued behind another run: the 11:00 slot
-      ["2026-07-06T10:00:05Z", true], // 06:00 EDT
-      ["2026-07-06T11:00:05Z", false], // 07:00 EDT
-      ["2026-11-28T11:00:05Z", false], // Saturday
+      ["2026-11-30T10:52:00Z", false], // 05:52 EST: before the start
+      ["2026-11-30T11:07:00Z", true], // 06:07 EST
+      ["2026-11-30T11:22:00Z", false], // started today already
+      ["2026-07-06T10:07:00Z", true], // 06:07 EDT, the other DST state
+      ["2026-12-01T16:22:00Z", true], // 11:22 EST: a runner that was down still starts it before noon
+      ["2026-12-02T17:07:00Z", false], // 12:07 EST: too late in the day
+      ["2026-11-28T11:07:00Z", false], // Saturday
     ];
-    for (const [now, runs] of cases) {
+    for (const [now, workday] of cases) {
       const before = dispatches().length;
       const r = await run(workdayTick(now));
       expect(r.code, `${now}\n${r.log}`).toBe(0);
-      expect(dispatches().length - before, now).toBe(runs ? 1 : 0);
+      expect(dispatches().slice(before).map((d) => d.recipe), now).toEqual(workday ? ["meetings", "meeting-synthesis"] : ["meeting-synthesis"]);
     }
+    expect(started()).toBe("2026-12-01");
+  });
+
+  test("a workday that fails is not retried that day: the date is written before the gate", async () => {
+    scenario({ meetings: [{ out: [], rc: 1 }] });
+    expect((await run(workdayTick())).code).toBe(1);
+    expect(started()).toBe("2026-11-30");
+    expect((await run(workdayTick("2026-11-30T11:22:00Z"))).code).toBe(0);
+    expect(dispatches().map((d) => d.recipe)).toEqual(["meetings", "meeting-synthesis", "meeting-synthesis"]);
+  });
+
+  test("a manual workday: a dry one neither reads nor writes the date; a real one writes it", async () => {
+    scenario({ meetings: Array(3).fill({ out: [listing([])] }) });
+    const manual = (dry: string) => run({ EVENT: "workflow_dispatch", INPUT_AGENT: "workday-start", INPUT_DRY_RUN: dry, MK_NOW: at("2026-11-30T11:07:00Z") });
+    expect((await manual("true")).code).toBe(0);
+    expect(started()).toBeNull();
+    expect((await manual("false")).code).toBe(0);
+    expect(started()).toBe("2026-11-30");
+    expect((await manual("true")).code).toBe(0);
+    expect(dispatches().map((d) => d.recipe)).toEqual(["meetings", "meetings", "meetings"]);
+    // The schedule then leaves the day alone.
+    await run(workdayTick("2026-11-30T11:22:00Z"));
+    expect(dispatches().at(-1).recipe).toBe("meeting-synthesis");
+  });
+
+  test("a day too large to pass to triage is a triage failure, not a failed exec", async () => {
+    const big = listing(["u1"]);
+    (big.meetings[0] as any).title = "x".repeat(110_000);
+    scenario({ meetings: [{ out: [big] }] });
+    const r = await run(workdayTick());
+    expect(r.code).toBe(1);
+    expect(dispatches().map((d) => d.recipe)).toEqual(["meetings", "meeting-synthesis"]);
+    expect(alerts()[0]![7]).toMatch(/triage failed: the gate's day is \d+ bytes, over the 102400/);
   });
 
   test("gate, triage with the gate's day, then each briefing landed before the next starts; failures carry on", async () => {
@@ -262,19 +303,21 @@ describe("the workday schedule", () => {
         { out: [summary("meeting-briefing", { notices: ["b3"] })], commits: 1 },
       ],
     });
-    const r = await run(workdayTick("2026-11-30T11:00:05Z"));
+    const r = await run(workdayTick());
     expect(r.code).toBe(1);
     const d = dispatches();
-    expect(d.map((x) => x.recipe)).toEqual(["meetings", "meeting-triage", "meeting-briefing", "meeting-briefing", "meeting-briefing"]);
+    expect(d.map((x) => x.recipe)).toEqual(["meetings", "meeting-triage", "meeting-briefing", "meeting-briefing", "meeting-briefing", "meeting-synthesis"]);
     expect(JSON.parse(d[1].env.MEETING_KIT_INPUT)).toEqual(gate);
     expect(d[1].env.MEETING_KIT_MEETING).toBe("");
-    expect(d.slice(2).map((x) => [x.env.MEETING_KIT_MEETING, x.env.MEETING_KIT_WHY, x.env.MEETING_KIT_INPUT])).toEqual([
+    expect(d.slice(2, 5).map((x) => [x.env.MEETING_KIT_MEETING, x.env.MEETING_KIT_WHY, x.env.MEETING_KIT_INPUT])).toEqual([
       ["2026-11-30/u1", "w1", ""],
       ["2026-11-30/u2", "two lines", ""],
       ["2026-11-30/u3", "", ""],
     ]);
     // Each clones main as the run before it left it.
-    expect(d.map((x) => x.main)).toEqual(["base", "base", "base", "a003", "a003"]);
+    expect(d.map((x) => x.main)).toEqual(["base", "base", "base", "a003", "a003", "a005"]);
+    // The gate's clone and the failed briefing's (no commits) are discarded.
+    expect(log()).toEqual(expect.arrayContaining(["review a001 --discard", "review a004 --discard"]));
     expect(d.every((x) => x.stdin === "" && x.env.DEPLOY_KEY === undefined)).toBe(true);
     expect(log().filter((l) => l.startsWith("push")).map((l) => l.split(" ")[3])).toEqual(["main=a003", "main=a005"]);
     const [notice, failure] = alerts();
@@ -290,27 +333,28 @@ describe("the workday schedule", () => {
       "meeting-briefing": [{ out: [summary("meeting-briefing")], commits: 1 }, { out: [summary("meeting-briefing")], commits: 1 }],
     });
     writeFileSync(join(state, "fail-push-a003"), "");
-    const r = await run(workdayTick("2026-11-30T11:00:05Z"));
+    const r = await run(workdayTick());
     expect(r.code).toBe(1);
-    expect(dispatches().map((x) => x.main)).toEqual(["base", "base", "base", "base"]);
+    expect(dispatches().map((x) => x.main)).toEqual(["base", "base", "base", "base", "a004"]);
     expect(log()).toContain("reset base");
     expect(alerts()[0]![7]).toContain("2026-11-30/u1: the push to main failed");
   });
 
   test("no meetings: no triage, and nothing to say", async () => {
     scenario({ meetings: [{ out: [listing([])] }] });
-    const r = await run(workdayTick("2026-11-30T11:00:05Z"));
+    const r = await run(workdayTick());
     expect(r.code, r.log).toBe(0);
-    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings"]);
+    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings", "meeting-synthesis"]);
     expect(log()).toContain("review a001 --discard");
     expect(alerts()).toEqual([]);
   });
 
   test("a failed gate: no triage, and the gate's failure is the one named", async () => {
     scenario({ meetings: [{ out: [], rc: 1 }] });
-    const r = await run(workdayTick("2026-11-30T11:00:05Z"));
+    const r = await run(workdayTick());
     expect(r.code).toBe(1);
-    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings"]);
+    expect(dispatches().map((x) => x.recipe)).toEqual(["meetings", "meeting-synthesis"]);
+    expect(log()).toContain("review a001 --discard");
     expect(alerts().map((a) => a[7])).toEqual(["Meeting agents: calendar gate failed: the gate listed no meetings/1 day (exit 1; pot run a001)"]);
   });
 
@@ -319,5 +363,6 @@ describe("the workday schedule", () => {
     const r = await run({ EVENT: "workflow_dispatch", INPUT_AGENT: "workday-start", INPUT_DRY_RUN: "true" });
     expect(r.code, r.log).toBe(0);
     expect(dispatches().map((x) => [x.recipe, x.env.MEETING_KIT_DRY_RUN])).toEqual([["meetings", "true"], ["meeting-triage", "true"]]);
+    expect(started()).toBeNull();
   });
 });

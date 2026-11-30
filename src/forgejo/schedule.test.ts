@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { expandField, forgejoSchedule, offsets, ScheduleError } from "./schedule.ts";
+import { expandField, forgejoSchedule, offsets, ScheduleError, workdayWindow } from "./schedule.ts";
 
 describe("cron fields", () => {
   test("expand lists, ranges and steps", () => {
@@ -35,5 +35,19 @@ describe("a Windmill schedule (six fields, local time) as a Forgejo one (five fi
     expect(() => forgejoSchedule("0 0 6 1 * *", "UTC", 2026)).toThrow(/day of month and month/);
     expect(() => forgejoSchedule("0 0 6 * * *", "Asia/Kolkata", 2026)).toThrow(/whole hours/);
     expect(() => forgejoSchedule("0 0 6 * *", "UTC", 2026)).toThrow(/six fields/);
+  });
+});
+
+describe("the workday start: weekdays and a local time, which the synthesis tick checks", () => {
+  test("weekdays, the start, and a six-hour window to start in (to the end of the day at most)", () => {
+    expect(workdayWindow("0 0 6 * * 1-5")).toEqual({ days: "1,2,3,4,5", start: "0600", until: "1200" });
+    expect(workdayWindow("0 30 7 * * *")).toEqual({ days: "0,1,2,3,4,5,6", start: "0730", until: "1330" });
+    expect(workdayWindow("0 0 20 * * 0,7")).toEqual({ days: "0", start: "2000", until: "2400" });
+  });
+  test("one time a day only", () => {
+    expect(() => workdayWindow("0 0 6,12 * * 1-5")).toThrow(/one hour and one minute/);
+    expect(() => workdayWindow("0 */30 6 * * 1-5")).toThrow(/one hour and one minute/);
+    expect(() => workdayWindow("5 0 6 * * 1-5")).toThrow(/seconds/);
+    expect(() => workdayWindow("0 0 6 1 * *")).toThrow(/day of month and month/);
   });
 });
