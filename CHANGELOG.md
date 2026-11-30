@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.14.1 - 2026-11-30
+
+### Fixed
+
+- **Scheduled runs pass the main-only guard.** Forgejo's schedule event sets `github.ref` to the bare branch name
+  (`main`), not `refs/heads/main`, so v0.14.0's guard refused every scheduled tick ("a real run only from main (this
+  is main)") and sent `MeetingAgentFailed`. The guard now accepts both forms. Consumers: upgrade and render.
+
 ## v0.14.0 - 2026-11-30
 
 The Windmill flows' Forgejo Actions counterpart. `meeting-kit.yaml` stays `version: 2`: the new `forgejo` section

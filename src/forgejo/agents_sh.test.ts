@@ -213,6 +213,23 @@ describe("one agent", () => {
   });
 });
 
+describe("the ref", () => {
+  // Forgejo's schedule event names the branch alone (github.ref "main"; the first scheduled tick, 2026-11-30)
+  test("a scheduled tick whose ref is the bare branch name runs for real and lands", async () => {
+    scenario({ "meeting-synthesis": [{ out: [summary("meeting-synthesis")], commits: 1 }] });
+    const r = await run({ ...synthesisTick, REF: "main" });
+    expect(r.code, r.log).toBe(0);
+    expect(log()).toContain("merge a001");
+  });
+
+  test("a real run from a bare branch name other than main is refused", async () => {
+    const r = await run({ EVENT: "workflow_dispatch", INPUT_AGENT: "meeting-synthesis", INPUT_DRY_RUN: "false", REF: "topic" });
+    expect(r.code).toBe(1);
+    expect(r.log).toContain("a real run only from main");
+    expect(dispatches()).toEqual([]);
+  });
+});
+
 describe("a manual run", () => {
   test("a real run only from main", async () => {
     const r = await run({ EVENT: "workflow_dispatch", INPUT_AGENT: "meeting-synthesis", INPUT_DRY_RUN: "false", REF: "refs/heads/topic" });

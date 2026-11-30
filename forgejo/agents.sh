@@ -75,7 +75,8 @@ if [ "${jobs[0]}" = meeting-briefing ] && [ -z "${INPUT_MEETING:-}" ]; then
   echo "::error::meeting-briefing needs a meeting (<date>/<uid>, from meeting-kit meetings)" >&2; exit 1
 fi
 # A real run lands on main: from any other ref, main would fast-forward to that ref.
-if [ "$dry" != true ] && [ "$REF" != refs/heads/main ]; then
+# github.ref is refs/heads/main on a dispatch or push, and main alone on a schedule (Forgejo)
+if [ "$dry" != true ] && [ "${REF#refs/heads/}" != main ]; then
   echo "::error::a real run only from main (this is $REF); dispatch with dry_run on, or from main" >&2; exit 1
 fi
 echo "${jobs[*]} (dry run: $dry)"
