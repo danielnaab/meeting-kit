@@ -400,3 +400,64 @@ describe("the workday schedule", () => {
     expect(started()).toBeNull();
   });
 });
+
+describe("pre-existing findings: alerted when a check's count goes up, not every run", () => {
+  const countsFile = (base = join(dir, ".local/state")) => join(base, "meeting-kit/alex/example-vault/meeting-agents/preexisting-findings");
+  const kept = (file = countsFile()) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null);
+  const withCounts = (preexisting: Record<string, number>) => ({ out: [summary("meeting-synthesis", { preexisting })] });
+  const notices = () => alerts().map((a) => a[8]);
+
+  test("first seen alerts; the same count doesn't; a rise does; a fall only updates the kept counts", async () => {
+    scenario({ "meeting-synthesis": [{ "check-kb": 2 }, { "check-kb": 2 }, { "check-kb": 3 }, { "check-kb": 1 }, { "check-kb": 0 }].map(withCounts) });
+    const first = await run(synthesisTick);
+    expect(first.code, first.log).toBe(0);
+    expect(first.log).toContain(`pre-existing findings' counts: ${countsFile()}`);
+    expect(notices()).toEqual(["Meeting agents: 2 pre-existing findings from check-kb don't block the runs (check-kb lists them)"]);
+    expect(kept()).toEqual({ "check-kb": 2 });
+    expect((await run(synthesisTick)).code).toBe(0);
+    expect(alerts()).toHaveLength(1);
+    expect((await run(synthesisTick)).code).toBe(0);
+    expect(notices()[1]).toBe("Meeting agents: 3 pre-existing findings from check-kb (2 before) don't block the runs (check-kb lists them)");
+    expect(kept()).toEqual({ "check-kb": 3 });
+    expect((await run(synthesisTick)).code).toBe(0);
+    expect(kept()).toEqual({ "check-kb": 1 });
+    expect((await run(synthesisTick)).code).toBe(0);
+    expect(kept()).toEqual({});
+    expect(alerts()).toHaveLength(2);
+  });
+
+  test("the counts live under XDG_STATE_HOME when it is set", async () => {
+    scenario({ "meeting-synthesis": [withCounts({ "check-tasks": 1 })] });
+    const xdg = join(dir, "xdg");
+    expect((await run({ ...synthesisTick, XDG_STATE_HOME: xdg })).code).toBe(0);
+    expect(kept(countsFile(xdg))).toEqual({ "check-tasks": 1 });
+    expect(kept()).toBeNull();
+  });
+
+  test("a dry run neither reads nor writes the kept counts, and alerts none", async () => {
+    scenario({ "meeting-synthesis": [withCounts({ "check-kb": 2 }), withCounts({ "check-kb": 4 })] });
+    const dry = () => run({ EVENT: "workflow_dispatch", INPUT_AGENT: "meeting-synthesis", INPUT_DRY_RUN: "true" });
+    const r = await dry();
+    expect(r.code, r.log).toBe(0);
+    expect(existsSync(countsFile())).toBe(false);
+    mkdirSync(dirname(countsFile()), { recursive: true });
+    writeFileSync(countsFile(), '{"check-kb":1}\n');
+    expect((await dry()).code).toBe(0);
+    expect(readFileSync(countsFile(), "utf8")).toBe('{"check-kb":1}\n');
+    expect(alerts()).toEqual([]);
+  });
+
+  test("the workday: one notice alert for the runs' notices and the rises", async () => {
+    scenario({
+      meetings: [{ out: [listing(["u1"])] }],
+      "meeting-triage": [{ out: [summary("meeting-triage", { output: { meetings: [{ uid: "u1", why: "w" }] }, preexisting: { "check-kb": 1 } })], commits: 1 }],
+      "meeting-briefing": [{ out: [summary("meeting-briefing", { notices: ["b1"], preexisting: { "check-kb": 1 } })], commits: 1 }],
+    });
+    const r = await run(workdayTick());
+    expect(r.code, r.log).toBe(0);
+    expect(alerts().map((a) => a.slice(7))).toEqual([
+      ["MeetingAgentNotice", "Meeting agents: 2 notices from meeting-agents", "- b1\n- 1 pre-existing finding from check-kb doesn't block the runs (check-kb lists it)"],
+    ]);
+    expect(kept()).toEqual({ "check-kb": 1 });
+  });
+});

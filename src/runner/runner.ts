@@ -9,7 +9,7 @@
  * Nothing reaches the remote unless every change is inside the agent's write scope and no check finds anything the
  * branch didn't already have. Before the model, the index and the checks run on the clone as it was cloned (the
  * baseline), which is then reset: a finding already on the branch (a broken link committed from an editor) doesn't
- * fail the run, and becomes a notice; one the run adds does. A push the remote rejects (another writer got there
+ * fail the run, and is counted in the summary (`preexisting`); one the run adds does. A push the remote rejects (another writer got there
  * first) is retried on a fresh clone by replaying the run's deterministic part: the baseline is taken again there,
  * the model's created files are written again and `finish` runs again on top of the new state. No model ever rebases
  * or resolves a conflict; a created file that now exists on the remote fails the run.
@@ -41,6 +41,12 @@ export interface RunSummary {
   output: unknown;
   /** From the agent's finish: what the owner should hear about even when the run succeeded. */
   notices?: string[];
+  /**
+   * Each check that ran after finish (by its program's name): how many findings it had that were already on the branch,
+   * 0 included. Counts, never the findings. Not a notice: a lingering finding would alert every run, so whoever keeps
+   * state across runs decides when the owner hears about it (`meeting-kit report --preexisting-state`).
+   */
+  preexisting?: Record<string, number>;
   /** Present when the model ran on the fallback: why ("usage-limit"). */
   fallback?: "usage-limit";
   error?: string;
@@ -214,8 +220,9 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
         baseline = await takeBaseline(target.root, tools, log);
         replayCreated(target.root, outcome.files);
       }
-      const { committed, notices } = await finishAndCommit(agent, run, meeting, identity, target.root, created, outcome.output, tools, baseline, log);
+      const { committed, notices, preexisting } = await finishAndCommit(agent, run, meeting, identity, target.root, created, outcome.output, tools, baseline, log);
       if (notices.length > 0) summary.notices = notices;
+      if (Object.keys(preexisting).length > 0) summary.preexisting = preexisting;
       if (!committed) {
         log("no changes; nothing to commit");
         summary.status = "no-changes";
@@ -278,8 +285,9 @@ async function finishAndCommit(
   tools: Checks,
   baseline: Findings[],
   log: (line: string) => void,
-): Promise<{ committed: boolean; notices: string[] }> {
+): Promise<{ committed: boolean; notices: string[]; preexisting: Record<string, number> }> {
   let notices: string[] = [];
+  const preexisting: Record<string, number> = {};
   if (agent.finish) {
     try {
       notices = agent.finish({ root, today: opts.today, meeting, input: opts.input, created, output })?.notices ?? [];
@@ -295,6 +303,8 @@ async function finishAndCommit(
     const before = baseline[i]!;
     const fresh = [...findings].filter((line) => !before.has(line));
     const old = findings.size - fresh.length;
+    const name = basename(cmd[0]!);
+    preexisting[name] = (preexisting[name] ?? 0) + old;
     if (fresh.length > 0) {
       const had = old === 0 ? "" : ` (${old} more ${old === 1 ? "was" : "were"} there before this run)`;
       throw new RunFailure(`${cmd.join(" ")} found ${plural(fresh.length, "new finding")}${had}:\n${head(fresh)}`);
@@ -303,15 +313,11 @@ async function finishAndCommit(
       log(`ok: ${cmd.join(" ")}`);
       continue;
     }
-    // The notice may go to a phone: the check and the count, never the findings (they name the repository's files).
-    const name = basename(cmd[0]!);
+    // Logged every run; the summary carries only the count.
     log(`${cmd.join(" ")}: ${plural(old, "pre-existing finding")}, none new:\n${head([...findings])}`);
-    const notice = `${plural(old, "pre-existing finding")} from ${name} ${old === 1 ? "doesn't" : "don't"} block this run (${name} lists ${old === 1 ? "it" : "them"})`;
-    log(`notice: ${notice}`);
-    notices = [...notices, notice];
   }
   await assertScope(root, agent, "the indexes and checks");
-  return { committed: await commitAll(root, commitMessage(agent.name, created), identity), notices };
+  return { committed: await commitAll(root, commitMessage(agent.name, created), identity), notices, preexisting };
 }
 
 /** A check's findings: its stdout lines. */

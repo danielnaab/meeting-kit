@@ -2,7 +2,7 @@
 // is windmill/f/meeting_kit/shared/review.ts's; the alert goes through the configured command, here a stand-in that
 // records its arguments.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "./report.ts";
@@ -26,11 +26,11 @@ const sent = (): string[][] => {
   }
 };
 
-async function report(results: unknown, alert?: string) {
+async function report(results: unknown, alert?: string, extra: string[] = []) {
   const file = join(dir, "results.json");
   writeFileSync(file, JSON.stringify(results));
   const out: string[] = [];
-  const args = ["--workflow", "meeting-agents", "--run", "42", "--url", "https://git.example.com/a/b/actions/runs/42", ...(alert ? ["--alert-command", alert] : []), file];
+  const args = ["--workflow", "meeting-agents", "--run", "42", "--url", "https://git.example.com/a/b/actions/runs/42", ...(alert ? ["--alert-command", alert] : []), ...extra, file];
   const code = await main(args, { stdout: (s) => void out.push(s), stderr: (s) => void out.push(s) });
   return { code, log: out.join("\n") };
 }
@@ -121,6 +121,109 @@ describe("a scheduled tick: the workday, then synthesis, in one list", () => {
       ["MeetingAgentNotice", "Meeting agents: s1"],
       ["MeetingAgentFailed", "Meeting agents: meeting-triage failed: x"],
     ]);
+  });
+});
+
+describe("pre-existing findings: alerted when a check's count goes up, from the counts the last report kept", () => {
+  const counts = (preexisting: Record<string, number>, extra: object = {}) => ({ kind: "run", agent: "meeting-synthesis", run: ok("meeting-synthesis", { preexisting, ...extra }) });
+  const stateFile = () => join(dir, "state", "nested", "preexisting-findings");
+  const stored = () => (existsSync(stateFile()) ? JSON.parse(readFileSync(stateFile(), "utf8")) : null);
+  const withState = (results: unknown, alert?: string) => report(results, alert, ["--preexisting-state", stateFile()]);
+
+  test("first seen: one notice with the check and the count, and the counts are kept", async () => {
+    const r = await withState(counts({ "check-kb": 2, "check-tasks": 0 }), alertCommand());
+    expect(r.code).toBe(0);
+    expect(sent()).toEqual([
+      [
+        "-s", "warning", "-l", "workflow=meeting-agents", "-l", "run=42", "--", "MeetingAgentNotice",
+        "Meeting agents: 2 pre-existing findings from check-kb don't block the runs (check-kb lists them)",
+        "- 2 pre-existing findings from check-kb don't block the runs (check-kb lists them)",
+      ],
+    ]);
+    expect(stored()).toEqual({ "check-kb": 2 });
+    // Written whole: no temporary file left beside it.
+    expect(readdirSync(join(dir, "state", "nested"))).toEqual(["preexisting-findings"]);
+  });
+
+  test("the same count again: no alert; a rise: an alert with the count before", async () => {
+    await withState(counts({ "check-kb": 1 }), alertCommand());
+    await withState(counts({ "check-kb": 1 }), alertCommand());
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]![8]).toBe("Meeting agents: 1 pre-existing finding from check-kb doesn't block the runs (check-kb lists it)");
+    await withState(counts({ "check-kb": 3 }), alertCommand());
+    expect(sent().map((a) => a[8])).toEqual([
+      "Meeting agents: 1 pre-existing finding from check-kb doesn't block the runs (check-kb lists it)",
+      "Meeting agents: 3 pre-existing findings from check-kb (1 before) don't block the runs (check-kb lists them)",
+    ]);
+    expect(stored()).toEqual({ "check-kb": 3 });
+  });
+
+  test("a fall or a clear: no alert, and the kept count follows it, so a rise from there alerts", async () => {
+    await withState(counts({ "check-kb": 3 }), alertCommand());
+    const fell = await withState(counts({ "check-kb": 1 }), alertCommand());
+    expect(fell.log).toContain("pre-existing findings from check-kb: 1 (3 before), no alert");
+    expect(stored()).toEqual({ "check-kb": 1 });
+    await withState(counts({ "check-kb": 0 }), alertCommand());
+    expect(stored()).toEqual({});
+    expect(sent()).toHaveLength(1);
+    await withState(counts({ "check-kb": 1 }), alertCommand());
+    expect(sent().map((a) => a[8])).toHaveLength(2);
+  });
+
+  test("a check no run reported (a failed run): its kept count stays", async () => {
+    await withState(counts({ "check-kb": 2, "check-tasks": 1 }), alertCommand());
+    const r = await withState({ kind: "run", agent: "meeting-synthesis", run: failed("meeting-synthesis", "x") }, alertCommand());
+    expect(r.code).toBe(1);
+    expect(stored()).toEqual({ "check-kb": 2, "check-tasks": 1 });
+  });
+
+  test("the workday: the last run's count for each check, in the one notice alert with the runs' notices", async () => {
+    const results = {
+      kind: "workday",
+      gate: { schema: "meetings/1", date: "2026-11-30", meetings: [{ id: "2026-11-30/u1" }] },
+      triage: ok("meeting-triage", { notices: ["t1"], preexisting: { "check-kb": 1 } }),
+      briefings: [ok("meeting-briefing", { preexisting: { "check-kb": 2 } }), failed("briefing", "x")],
+    };
+    const r = await withState(results, alertCommand());
+    expect(r.code).toBe(1);
+    const [notice] = sent();
+    expect(notice!.slice(7)).toEqual([
+      "MeetingAgentNotice",
+      "Meeting agents: 2 notices from meeting-agents",
+      "- t1\n- 2 pre-existing findings from check-kb don't block the runs (check-kb lists them)",
+    ]);
+    expect(stored()).toEqual({ "check-kb": 2 });
+  });
+
+  test("a notice that can't be sent fails the job, and the counts are kept anyway (the failure alert carries it)", async () => {
+    const r = await withState(counts({ "check-kb": 2 }), alertCommand(3));
+    expect(r.code).toBe(1);
+    expect(r.log).toMatch(/could not send 1 notice .*2 pre-existing findings from check-kb/);
+    expect(stored()).toEqual({ "check-kb": 2 });
+  });
+
+  test("a kept file that can't be read counts as none, with a warning, and is written over", async () => {
+    await withState(counts({ "check-kb": 1 }));
+    writeFileSync(stateFile(), "not json");
+    const r = await withState(counts({ "check-kb": 1 }), alertCommand());
+    expect(r.code).toBe(0);
+    expect(r.log).toContain(`::warning::cannot read the pre-existing findings' counts at ${stateFile()}`);
+    expect(sent()).toHaveLength(1);
+    expect(stored()).toEqual({ "check-kb": 1 });
+  });
+
+  test("without --preexisting-state (a dry run, Windmill's shapes): counts are logged, never alerted", async () => {
+    const r = await report(counts({ "check-kb": 2 }), alertCommand());
+    expect(r.code).toBe(0);
+    expect(sent()).toEqual([]);
+    expect(r.log).toContain("pre-existing findings from check-kb: 2 (no counts kept: not alerted)");
+    expect(existsSync(join(dir, "state"))).toBe(false);
+  });
+
+  test("counts that aren't non-negative integers are not counts", async () => {
+    const r = await withState(counts({ "check-kb": -1, x: "2" as any, y: 1.5 }), alertCommand());
+    expect(r.code).toBe(0);
+    expect(sent()).toEqual([]);
   });
 });
 

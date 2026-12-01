@@ -53,6 +53,8 @@ unserved), and the `webhook_secret` variable has to exist before the resource th
   `MeetingAgentNotice` per flow run through the host's `f/infra/alert`. The alert is labelled with the flow and the
   job, so two runs' notices never merge. If the alert can't be sent, the flow fails instead, with the notice in the
   error.
+- **Findings already on the branch** don't fail a run; the job log lists them. The flows keep no state across runs,
+  so they alert none of them (the Forgejo workflow alerts when a check's count rises).
 
 ## Changing it
 
