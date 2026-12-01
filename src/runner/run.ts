@@ -25,7 +25,7 @@ import type { McpClient } from "../meetings/mcp.ts";
 import { claudeModelRunner, fallbackFromEnv, type ModelRunner } from "./claude.ts";
 import { parseArgs, type RunOptions } from "./cli.ts";
 import { AGENT_DEFINITIONS, type Agents } from "./registry.ts";
-import { defaultChecks, type Notifier, runAgent } from "./runner.ts";
+import { type Checks, defaultChecks, type Notifier, runAgent } from "./runner.ts";
 
 const CODE_ROOT = resolve(import.meta.dir, "../..");
 
@@ -40,7 +40,7 @@ export interface MainDeps {
   fallback?: ModelRunner;
   notifier?: Notifier;
   /** Defaults to defaultChecks(env.MEETING_KIT_TOOLS). */
-  checks?: string[][];
+  checks?: Checks;
   /** The calendar server's client, for --meeting. Defaults to meeting-kit.yaml's calendar server and env's key. */
   calendar?: (config: MeetingKitConfig) => McpClient;
   stdout: (line: string) => void;
@@ -72,7 +72,7 @@ export async function main(argv: string[], deps: MainDeps): Promise<number> {
     model: deps.model ?? claudeModelRunner(),
     fallback: "fallback" in deps ? deps.fallback : fallbackFromEnv(deps.env),
     notifier,
-    checks: deps.checks ?? defaultChecks(deps.env.MEETING_KIT_TOOLS),
+    ...(deps.checks ?? defaultChecks(deps.env.MEETING_KIT_TOOLS)),
     settings: meetingKitSettings({ calendar: deps.calendar ?? ((config) => calendarClient(config, deps.env)) }),
     log: (line) => deps.stderr(`[${opts.agent}] ${line}`),
     print: deps.stdout,

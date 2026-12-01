@@ -78,8 +78,9 @@ test("MEETING_KIT_TOOLS: the index and checks run from that directory, not from 
   writeFile(code, "agents/writer.md", "# Writer\n");
   const tools = tempDir();
   const log = join(tempDir(), "tools.log");
-  for (const name of ["nb-index", "check-kb", "check-tasks"]) {
-    writeFile(tools, name, `#!/bin/sh\necho "${name} $*" >> ${log}\n`);
+  // Each parses its arguments as notebook-kit's does: nb-index takes none here, the checks only --findings.
+  for (const [name, takes] of [["nb-index", ""], ["check-kb", "--findings"], ["check-tasks", "--findings"]] as const) {
+    writeFile(tools, name, `#!/bin/sh\n[ "$*" = "${takes}" ] || { echo "${name}: unrecognized arguments: $*" >&2; exit 2; }\necho "${name} $*" >> ${log}\n`);
     chmodSync(join(tools, name), 0o755);
   }
   const writer: AgentDefinition = {
@@ -106,7 +107,9 @@ test("MEETING_KIT_TOOLS: the index and checks run from that directory, not from 
   });
   expect(exit, o.err.join("\n")).toBe(0);
   expect(JSON.parse(o.out.at(-1)!).status).toBe("pushed");
-  expect(readFileSync(log, "utf8")).toBe("nb-index \ncheck-kb \ncheck-tasks \n");
+  // Before the model (the baseline) and after finish.
+  const once = "nb-index \ncheck-kb --findings\ncheck-tasks --findings\n";
+  expect(readFileSync(log, "utf8")).toBe(once + once);
   expect(remoteFile(remote, "notebook/out/a.md")).toBe("# A\n");
 });
 

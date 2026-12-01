@@ -18,8 +18,8 @@ only one side's schedules stay on.
 `agent/run.sh` reads its `f/<folder>/` variables, drops every `WM_*` variable, keeps `claude` current on
 `/agent-home`, and runs the checkout's `.local/tools/bin/meeting-kit run <agent>` with the MCP servers' key in the
 environment variable `mcp.apiKey.env`, and `MEETING_KIT_REMOTE`, `MEETING_KIT_TOOLS`, `GIT_SSH_COMMAND` and
-`CLAUDE_CONFIG_DIR` set. The run itself (clone, settings from `meeting-kit.yaml`, prepare, model, scope checks,
-finish, index and checks, commit, push) is described in the doc comment of
+`CLAUDE_CONFIG_DIR` set. The run itself (clone, settings from `meeting-kit.yaml`, prepare, the baseline index and
+checks, model, scope checks, finish, index and checks, commit, push) is described in the doc comment of
 [`src/runner/runner.ts`](../src/runner/runner.ts). The runner's JSON summary (`RunSummary` there) becomes the job's
 result, with `commit` (the checkout's), `claude` and `wm_labels` added.
 
