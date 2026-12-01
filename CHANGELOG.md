@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.15.0 - 2026-12-01
+
+A finding already on the branch no longer fails every agent run. The checks contract with notebook-kit changes:
+the runner calls `check-kb --findings` and `check-tasks --findings`, from notebook-kit v3.2.0 or later (the release
+that adds `--findings`; adjust this line if it ships under another version). `meeting-kit.yaml` stays `version: 2`;
+the rendered `windmill/` tree and Forgejo workflow are unchanged.
+
+### Changed
+
+- **A baseline before the model.** After the clone (with `--here`, on the clean checkout), the runner runs the index
+  (`nb-index`) and the checks and records each check's findings, then resets the clone (`git reset --hard`,
+  `git clean -fdx`), so the model starts from it untouched and a `--here` checkout ends as it started. After finish,
+  a check that exits 1 fails the run only on a finding that wasn't there at the baseline, and the error lists only
+  those. When all its findings were already there, the run goes on, logs them, and adds a notice with the check and
+  the count, not the findings (notices reach `MeetingAgentNotice`, which may go to a phone): "2 pre-existing
+  findings from check-kb don't block this run (check-kb lists them)". A broken link committed from an editor used to
+  fail every run until it was fixed.
+- **A check that can't run fails before the model**, at the baseline: any exit but 0 or 1, or exit 1 with no
+  finding on stdout. A notebook-kit without `--findings` exits 2 there ("unrecognized arguments"), with the
+  version it needs in the error. An index that fails at the baseline does the same.
+- **A replay takes its baseline again** on its fresh clone, before the model's files are written: the comparison is
+  made on the base the commit is made on, so a finding another writer pushed meanwhile doesn't block the replay.
+- The default checks are `check-kb --findings` and `check-tasks --findings`, after `nb-index`, from PATH or from
+  `MEETING_KIT_TOOLS`. A dry run still runs none.
+
+### Upgrading
+
+1. Take notebook-kit v3.2.0 or later in the same change (`just upgrade`), with its own Upgrading steps: the runner
+   calls `check-kb --findings` and `check-tasks --findings`, which an older notebook-kit refuses (every run would
+   fail before the model, naming the flag).
+2. `just upgrade meeting-kit@v0.15.0` (0.y: tuteur takes it only by name), then `just meeting-render`: nothing
+   changes in `windmill/` or `.forgejo/`.
+3. Windmill: the host rebuilds `.local/tools` after the pull as before, now with notebook-kit's new tools.
+4. Done when `just meeting-check` and `just check` pass.
+
 ## v0.14.2 - 2026-11-30
 
 ### Fixed

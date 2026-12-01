@@ -1,15 +1,18 @@
 /**
- * One run of one meeting agent: fresh clone, settings, prepare, model, scope check, finish, index and checks, commit,
- * push.
+ * One run of one meeting agent: fresh clone, settings, prepare, baseline, model, scope check, finish, index and checks,
+ * commit, push.
  *
  * What the run takes from the repository (whether the agent runs here at all, who commits, today, the instructions,
  * the MCP servers and tools, the meeting) comes from the `settings` dependency, read from the first clone
  * (./settings.ts): the runner itself reads no config.
  *
- * Nothing reaches the remote unless every change is inside the agent's write scope and every check passed. A push
- * the remote rejects (another writer got there first) is retried on a fresh clone by replaying the run's
- * deterministic part: the model's created files are written again and `finish` runs again on top of the new state.
- * No model ever rebases or resolves a conflict; a created file that now exists on the remote fails the run.
+ * Nothing reaches the remote unless every change is inside the agent's write scope and no check finds anything the
+ * branch didn't already have. Before the model, the index and the checks run on the clone as it was cloned (the
+ * baseline), which is then reset: a finding already on the branch (a broken link committed from an editor) doesn't
+ * fail the run, and becomes a notice; one the run adds does. A push the remote rejects (another writer got there
+ * first) is retried on a fresh clone by replaying the run's deterministic part: the baseline is taken again there,
+ * the model's created files are written again and `finish` runs again on top of the new state. No model ever rebases
+ * or resolves a conflict; a created file that now exists on the remote fails the run.
  *
  * With --here the run works in the checkout it was started in instead (under pot, a `pot dispatch --recipe` clone):
  * no clone and no push. The checkout must be clean, ignored files included, so the scope check sees only this run's
@@ -18,7 +21,7 @@
  */
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { AgentDefinition, RunMeeting } from "../agents/types.ts";
 import { buildClaudeArgs, type ModelRunner } from "./claude.ts";
 import type { RunOptions } from "./cli.ts";
@@ -47,16 +50,27 @@ export interface Notifier {
   notify(summary: RunSummary): void | Promise<void>;
 }
 
-/** The index and the checks, in order, as the consuming repository provides them (notebook-kit >= v2.0.0 tools). */
-const CHECK_PROGRAMS = ["nb-index", "check-kb", "check-tasks"];
+/** The tools the checks need: notebook-kit's, from the version whose checks take --findings. */
+const CHECK_TOOLS = "nb-index, check-kb, check-tasks (notebook-kit v3.2.0 or later)";
+
+/**
+ * The indexes and the checks a run calls, in the clone, before the model (the baseline) and after finish. An index
+ * writes files and must exit 0. A check prints only its findings, one per line on stdout, the same lines for the same
+ * files: exit 0 is clean, 1 is findings, anything else is a check that couldn't run.
+ */
+export interface Checks {
+  indexes: string[][];
+  checks: string[][];
+}
 
 /** Without a tools directory: the programs from PATH. */
-export const DEFAULT_CHECKS: string[][] = CHECK_PROGRAMS.map((name) => [name]);
+export const DEFAULT_INDEXES: string[][] = [["nb-index"]];
+export const DEFAULT_CHECKS: string[][] = [["check-kb", "--findings"], ["check-tasks", "--findings"]];
 
 /** With `toolsDir` (MEETING_KIT_TOOLS): the same programs, run from that directory. */
-export function defaultChecks(toolsDir?: string): string[][] {
-  if (!toolsDir) return DEFAULT_CHECKS;
-  return CHECK_PROGRAMS.map((name) => [join(toolsDir, name)]);
+export function defaultChecks(toolsDir?: string): Checks {
+  const from = ([program, ...args]: string[]) => (toolsDir ? [join(toolsDir, program!), ...args] : [program!, ...args]);
+  return { indexes: DEFAULT_INDEXES.map(from), checks: DEFAULT_CHECKS.map(from) };
 }
 
 /** The checks whose program is not there: a path that isn't an executable file, or a name not on PATH. */
@@ -90,7 +104,8 @@ export interface RunnerDeps {
    */
   fallback?: ModelRunner;
   notifier: Notifier;
-  /** Run in the clone, in order, after finish: indexes first, then checks. */
+  /** Run in the clone, in order, at the baseline and after finish: indexes first (Checks), then checks. */
+  indexes?: string[][];
   checks?: string[][];
   log?: (line: string) => void;
   /** Dry-run output (stdout). */
@@ -110,7 +125,7 @@ interface Outcome {
 export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunSummary> {
   const log = deps.log ?? ((line) => console.error(`[${opts.agent}] ${line}`));
   const print = deps.print ?? ((text) => console.log(text));
-  const checks = deps.checks ?? DEFAULT_CHECKS;
+  const tools: Checks = { indexes: deps.indexes ?? DEFAULT_INDEXES, checks: deps.checks ?? DEFAULT_CHECKS };
   const summary: RunSummary = { agent: opts.agent, status: "failed", created: [], cost: null, output: null };
   const work = mkdtempSync(join(tmpdir(), `meeting-kit-${opts.agent.replace(/[^\w-]/g, "_")}-`));
   // The MCP config can hold credentials: it lives beside the clone, never inside it, and never outlives the run.
@@ -144,10 +159,10 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
     }
 
     // The checks run after the model; a missing one would fail the run only then, after its cost. A dry run runs none.
-    const missing = opts.dryRun ? [] : missingChecks(checks);
+    const missing = opts.dryRun ? [] : missingChecks([...tools.indexes, ...tools.checks]);
     if (missing.length) {
       throw new RunFailure(
-        `missing check program(s): ${missing.join(", ")}. The repository's tools provide ${CHECK_PROGRAMS.join(", ")} (notebook-kit v2.0.0 or later); on Windmill the host builds them into the checkout's .local/tools`,
+        `missing check program(s): ${missing.join(", ")}. The repository's tools provide ${CHECK_TOOLS}; on Windmill the host builds them into the checkout's .local/tools`,
       );
     }
     writeFileSync(mcpConfigPath, JSON.stringify(settings.mcp), {
@@ -169,11 +184,12 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
       return summary;
     }
 
+    let baseline = await takeBaseline(first.root, tools, log);
     const request = { agent, cwd: first.root, prompt: prepared.prompt, args };
     let result = await deps.model.run(request);
     if (!result.ok && result.limited && deps.fallback) {
       log(`model: usage limit reached (${result.error ?? "no detail"}); running on the fallback`);
-      await resetClone(first.root);
+      await resetClone(first.root, "before the fallback");
       result = await deps.fallback.run(request);
       summary.fallback = "usage-limit";
     }
@@ -194,9 +210,11 @@ export async function runAgent(opts: RunOptions, deps: RunnerDeps): Promise<RunS
     for (let attempt = 1; ; attempt++) {
       if (attempt > 1) {
         target = await freshClone();
+        // The findings are compared on the base the commit is made on: the remote's new state may have its own.
+        baseline = await takeBaseline(target.root, tools, log);
         replayCreated(target.root, outcome.files);
       }
-      const { committed, notices } = await finishAndCommit(agent, run, meeting, identity, target.root, created, outcome.output, checks, log);
+      const { committed, notices } = await finishAndCommit(agent, run, meeting, identity, target.root, created, outcome.output, tools, baseline, log);
       if (notices.length > 0) summary.notices = notices;
       if (!committed) {
         log("no changes; nothing to commit");
@@ -257,7 +275,8 @@ async function finishAndCommit(
   root: string,
   created: string[],
   output: unknown,
-  checks: string[][],
+  tools: Checks,
+  baseline: Findings[],
   log: (line: string) => void,
 ): Promise<{ committed: boolean; notices: string[] }> {
   let notices: string[] = [];
@@ -270,15 +289,82 @@ async function finishAndCommit(
   }
   for (const notice of notices) log(`notice: ${notice}`);
   await assertScope(root, agent, "finish");
-  for (const cmd of checks) {
-    const r = await exec(cmd, root);
-    if (r.code !== 0) {
-      throw new RunFailure(`${cmd.join(" ")} failed (exit ${r.code}):\n${tail(`${r.stdout}\n${r.stderr}`)}`);
+  await runIndexes(root, tools.indexes, "", log);
+  for (const [i, cmd] of tools.checks.entries()) {
+    const findings = await runCheck(root, cmd, "");
+    const before = baseline[i]!;
+    const fresh = [...findings].filter((line) => !before.has(line));
+    const old = findings.size - fresh.length;
+    if (fresh.length > 0) {
+      const had = old === 0 ? "" : ` (${old} more ${old === 1 ? "was" : "were"} there before this run)`;
+      throw new RunFailure(`${cmd.join(" ")} found ${plural(fresh.length, "new finding")}${had}:\n${head(fresh)}`);
     }
-    log(`ok: ${cmd.join(" ")}`);
+    if (old === 0) {
+      log(`ok: ${cmd.join(" ")}`);
+      continue;
+    }
+    // The notice may go to a phone: the check and the count, never the findings (they name the repository's files).
+    const name = basename(cmd[0]!);
+    log(`${cmd.join(" ")}: ${plural(old, "pre-existing finding")}, none new:\n${head([...findings])}`);
+    const notice = `${plural(old, "pre-existing finding")} from ${name} ${old === 1 ? "doesn't" : "don't"} block this run (${name} lists ${old === 1 ? "it" : "them"})`;
+    log(`notice: ${notice}`);
+    notices = [...notices, notice];
   }
   await assertScope(root, agent, "the indexes and checks");
   return { committed: await commitAll(root, commitMessage(agent.name, created), identity), notices };
+}
+
+/** A check's findings: its stdout lines. */
+type Findings = Set<string>;
+
+/**
+ * The baseline: each check's findings on the clone as it is, after the indexes (so the checks see what they will
+ * see after finish). The clone is then reset, so the model starts from it untouched, and --here leaves the checkout as
+ * it was, even when the baseline fails. A check or index that can't run fails the run here, before the model's cost.
+ */
+async function takeBaseline(root: string, tools: Checks, log: (line: string) => void): Promise<Findings[]> {
+  if (tools.checks.length === 0) return [];
+  try {
+    await runIndexes(root, tools.indexes, " before the model", log);
+    const baseline: Findings[] = [];
+    for (const cmd of tools.checks) {
+      const findings = await runCheck(root, cmd, " before the model");
+      log(`baseline: ${cmd.join(" ")}: ${plural(findings.size, "finding")}`);
+      baseline.push(findings);
+    }
+    return baseline;
+  } finally {
+    await resetClone(root, "after the baseline");
+  }
+}
+
+async function runIndexes(root: string, indexes: string[][], when: string, log: (line: string) => void): Promise<void> {
+  for (const cmd of indexes) {
+    const r = await exec(cmd, root);
+    if (r.code !== 0) throw new RunFailure(`${cmd.join(" ")} failed${when} (exit ${r.code}):\n${tail(`${r.stdout}\n${r.stderr}`)}`);
+    log(`ok: ${cmd.join(" ")}`);
+  }
+}
+
+/** A check's findings (exit 1, one per stdout line; none on exit 0). Any other exit, or 1 with none, fails the run. */
+async function runCheck(root: string, cmd: string[], when: string): Promise<Findings> {
+  const r = await exec(cmd, root);
+  const findings = new Set(r.stdout.split("\n").filter((line) => line.trim() !== ""));
+  if (r.code === 0) return new Set();
+  if (r.code === 1 && findings.size > 0) return findings;
+  const why = r.code === 1 ? "exit 1 without a finding on stdout" : `exit ${r.code}`;
+  const hint = r.code === 2 ? `\n(the checks print their findings with --findings: ${CHECK_TOOLS})` : "";
+  throw new RunFailure(`${cmd.join(" ")} failed${when} (${why}):\n${tail(`${r.stdout}\n${r.stderr}`)}${hint}`);
+}
+
+function plural(n: number, what: string): string {
+  return `${n} ${what}${n === 1 ? "" : "s"}`;
+}
+
+/** The first lines of a list, and how many more. */
+function head(lines: string[], max = 20): string {
+  const more = lines.length > max ? `\n(and ${lines.length - max} more)` : "";
+  return lines.slice(0, max).join("\n") + more;
 }
 
 async function assertScope(root: string, agent: AgentDefinition, after: string): Promise<void> {
@@ -286,11 +372,14 @@ async function assertScope(root: string, agent: AgentDefinition, after: string):
   if (violations.length > 0) throw new RunFailure(`write scope violated after ${after}:\n${violations.join("\n")}`);
 }
 
-/** Discards whatever a stopped model left in the clone: tracked changes and untracked files, ignored ones included. */
-async function resetClone(root: string): Promise<void> {
+/**
+ * Discards whatever a stopped model or the baseline left in the clone: tracked changes and untracked files, ignored
+ * ones included. Submodules (the patterns) are left as they are.
+ */
+async function resetClone(root: string, when: string): Promise<void> {
   for (const cmd of [["git", "reset", "--hard", "--quiet", "HEAD"], ["git", "clean", "-fdxq"]]) {
     const r = await exec(cmd, root);
-    if (r.code !== 0) throw new RunFailure(`${cmd.join(" ")} failed before the fallback: ${r.stderr.trim()}`);
+    if (r.code !== 0) throw new RunFailure(`${cmd.join(" ")} failed ${when}: ${r.stderr.trim()}`);
   }
 }
 

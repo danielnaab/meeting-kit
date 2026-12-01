@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentDefinition, FinishContext } from "../agents/types.ts";
 import type { ModelRequest, ModelResult, ModelRunner } from "./claude.ts";
 import type { RunOptions } from "./cli.ts";
-import { DEFAULT_CHECKS, defaultChecks, type RunSummary, runAgent } from "./runner.ts";
+import { DEFAULT_CHECKS, DEFAULT_INDEXES, defaultChecks, type RunSummary, runAgent } from "./runner.ts";
 import { meetingKitSettings } from "./settings.ts";
 import { configYaml, pushConcurrent, remoteFile, remoteLog, seedRemote, sh, tempDir, writeFile } from "./testkit.ts";
 
@@ -67,7 +67,7 @@ interface Harness {
 async function run(
   agent: AgentDefinition,
   model: ModelRunner,
-  opts: Partial<RunOptions> & { checks?: string[][]; remote?: string; codeRoot?: string; fallback?: ModelRunner; now?: () => Date } = {},
+  opts: Partial<RunOptions> & { indexes?: string[][]; checks?: string[][]; remote?: string; codeRoot?: string; fallback?: ModelRunner; now?: () => Date } = {},
 ): Promise<Harness> {
   const remote = opts.remote ?? seedRemote(SEED);
   const notified: RunSummary[] = [];
@@ -88,6 +88,7 @@ async function run(
       model,
       fallback: opts.fallback,
       notifier: { notify: (s) => void notified.push(s) },
+      indexes: opts.indexes ?? [],
       checks: opts.checks ?? [["true"]],
       log: (line) => void logs.push(line),
       print: (text) => void printed.push(text),
@@ -98,6 +99,36 @@ async function run(
 }
 
 const commits = (remote: string) => remoteLog(remote).length;
+
+/**
+ * A check like notebook-kit's check-kb, argument parsing included (a stub that took anything once hid a bug): a
+ * Markdown file holding BROKEN, tracked or not, is a finding. `--findings` prints only the findings, one per line;
+ * without it, a summary follows them; any other argument is a usage error (exit 2), as argparse makes it.
+ */
+function stubCheck(): string {
+  const path = join(tempDir("stub-"), "check-kb");
+  writeFileSync(
+    path,
+    `#!/bin/sh
+findings=0
+case "$#:\${1:-}" in
+  0:) ;;
+  1:--findings) findings=1 ;;
+  *) echo "usage: check-kb [--findings]" >&2; echo "check-kb: error: unrecognized arguments: $*" >&2; exit 2 ;;
+esac
+list=$(git ls-files -co --exclude-standard -- '*.md' | sort | while read -r f; do if grep -q BROKEN "$f"; then echo "$f: broken link"; fi; done)
+if [ -z "$list" ]; then
+  [ "$findings" = 1 ] || echo "check-kb: no problems"
+  exit 0
+fi
+printf '%s\\n' "$list"
+[ "$findings" = 1 ] || echo "check-kb: $(printf '%s\\n' "$list" | wc -l) problem(s)"
+exit 1
+`,
+  );
+  chmodSync(path, 0o755);
+  return path;
+}
 
 describe("nothing to do", () => {
   test("prepare null: no model call, no push", async () => {
@@ -114,12 +145,10 @@ describe("nothing to do", () => {
 describe("a successful run", () => {
   test("model creates, finish appends, checks pass, commit and push", async () => {
     const marker = join(tempDir(), "checks.log");
-    const { model, requests } = fakeModel({ "notebook/out/2026-11-06-sync.md": "# Sync\n" });
+    const { model, requests } = fakeModel({ "notebook/out/2026-11-06-sync.md": "# Sync\n" }, {}, () => void writeFileSync(marker, readFileSync(marker, "utf8") + "model\n"));
     const h = await run(fixtureAgent(), model, {
-      checks: [
-        ["sh", "-c", `echo index $(pwd) >> ${marker}`],
-        ["sh", "-c", `echo check >> ${marker}`],
-      ],
+      indexes: [["sh", "-c", `echo index $(pwd) >> ${marker}`]],
+      checks: [["sh", "-c", `echo check >> ${marker}`]],
     });
     expect(h.summary).toEqual({
       agent: AGENT,
@@ -133,9 +162,10 @@ describe("a successful run", () => {
     expect(remoteLog(h.remote, "%an <%ae>|%s")[0]).toBe("Test Agents <agents@example.invalid>|meeting-synthesis: create 1 file");
     expect(remoteLog(h.remote, "%b").join("\n")).toContain("Created:\n- notebook/out/2026-11-06-sync.md");
 
-    // The checks ran in the clone, in order; the clone is gone afterwards.
+    // The index and the checks ran in the clone, in order, before the model (the baseline) and after finish; the
+    // clone is gone afterwards.
     const clone = requests[0]!.cwd;
-    expect(readFileSync(marker, "utf8")).toBe(`index ${clone}\ncheck\n`);
+    expect(readFileSync(marker, "utf8")).toBe(`index ${clone}\ncheck\nmodel\nindex ${clone}\ncheck\n`);
     expect(existsSync(clone)).toBe(false);
     expect(h.logs.some((l) => /turns=4 cost_usd=0.25/.test(l))).toBe(true);
   });
@@ -343,12 +373,20 @@ describe("failures push nothing and notify", () => {
     expect(h.summary.error).toMatch(/daily note template missing/);
   });
 
-  test("a check fails", async () => {
-    const { model } = fakeModel({ "notebook/out/ok.md": "ok\n" });
-    const h = await run(fixtureAgent(), model, { checks: [["true"], ["sh", "-c", "echo broken link >&2; exit 1"]] });
+  test("a check finds something the branch didn't have", async () => {
+    const { model } = fakeModel({ "notebook/out/ok.md": "ok BROKEN\n" });
+    const h = await run(fixtureAgent(), model, { checks: [["true"], [stubCheck(), "--findings"]] });
     expect(h.summary.status).toBe("failed");
     expect(h.summary.created).toEqual(["notebook/out/ok.md"]);
-    expect(h.summary.error).toMatch(/exit 1.*broken link/s);
+    expect(h.summary.error).toMatch(/1 new finding.*\nnotebook\/out\/ok\.md: broken link$/s);
+    expect(commits(h.remote)).toBe(1);
+  });
+
+  test("the index fails after finish", async () => {
+    const { model } = fakeModel({ "notebook/out/ok.md": "ok\n" });
+    const h = await run(fixtureAgent(), model, { indexes: [["sh", "-c", "test ! -e notebook/out/ok.md || { echo bad title >&2; exit 1; }"]] });
+    expect(h.summary.status).toBe("failed");
+    expect(h.summary.error).toMatch(/exit 1.*bad title/s);
     expect(commits(h.remote)).toBe(1);
   });
 
@@ -453,9 +491,14 @@ describe("failures push nothing and notify", () => {
 
   test("a missing check program fails the run before the model, naming it", async () => {
     const { model, requests } = fakeModel({ "notebook/out/ok.md": "ok\n" });
-    const h = await run(fixtureAgent(), model, { checks: [["true"], ["/nonexistent/check-kb"], ["no-such-check-program"]] });
+    const h = await run(fixtureAgent(), model, {
+      indexes: [["/nonexistent/nb-index"]],
+      checks: [["true"], ["/nonexistent/check-kb", "--findings"], ["no-such-check-program", "--findings"]],
+    });
     expect(h.summary.status).toBe("failed");
-    expect(h.summary.error).toMatch(/missing check program\(s\): \/nonexistent\/check-kb, no-such-check-program\. The repository's tools provide nb-index, check-kb, check-tasks/);
+    expect(h.summary.error).toMatch(
+      /missing check program\(s\): \/nonexistent\/nb-index, \/nonexistent\/check-kb, no-such-check-program\. The repository's tools provide nb-index, check-kb, check-tasks \(notebook-kit v3\.2\.0 or later\)/,
+    );
     expect(requests).toHaveLength(0);
   });
 
@@ -464,6 +507,125 @@ describe("failures push nothing and notify", () => {
     const h = await run(fixtureAgent(), model, { agent: "nope" });
     expect(h.summary).toMatchObject({ agent: "nope", status: "failed", error: expect.stringMatching(/unknown agent/) });
     expect(h.notified).toHaveLength(1);
+  });
+});
+
+describe("findings the branch already had (the baseline, taken before the model)", () => {
+  const OLD = { ...SEED, "notebook/old.md": "[[Nowhere]] BROKEN\n", "notebook/older.md": "BROKEN\n" };
+
+  test("the stub check parses its arguments like the real one", () => {
+    const dir = tempDir();
+    sh(dir, "git", "init", "--quiet");
+    writeFile(dir, "a.md", "BROKEN\n");
+    const stub = stubCheck();
+    const r = (...args: string[]) => Bun.spawnSync([stub, ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    expect(r("--findings").stdout.toString()).toBe("a.md: broken link\n");
+    expect(r("--findings").exitCode).toBe(1);
+    expect(r().stdout.toString()).toMatch(/a\.md: broken link\n.*1 problem/);
+    expect(r("--bogus").exitCode).toBe(2);
+    expect(r("--findings", "--bogus").exitCode).toBe(2);
+  });
+
+  test("a clean baseline and a clean finish: pushed, no notice", async () => {
+    const { model } = fakeModel({ "notebook/out/ok.md": "ok\n" });
+    const h = await run(fixtureAgent(), model, { checks: [[stubCheck(), "--findings"]] });
+    expect(h.summary.status).toBe("pushed");
+    expect(h.summary.notices).toBeUndefined();
+  });
+
+  test("only findings the branch had: the run pushes, and a notice says how many, not which", async () => {
+    const { model } = fakeModel({ "notebook/out/ok.md": "ok\n" });
+    const agent = fixtureAgent({ finish: () => ({ notices: ["Not synthesized: x"] }) });
+    const h = await run(agent, model, { remote: seedRemote(OLD), checks: [["true"], [stubCheck(), "--findings"]] });
+    expect(h.summary.status).toBe("pushed");
+    expect(remoteFile(h.remote, "notebook/out/ok.md")).toBe("ok\n");
+    expect(h.summary.notices).toEqual(["Not synthesized: x", "2 pre-existing findings from check-kb don't block this run (check-kb lists them)"]);
+    expect(h.notified).toHaveLength(0);
+    // The log, not the notice, names them.
+    expect(h.logs.join("\n")).toContain("notebook/old.md: broken link");
+  });
+
+  test("one pre-existing finding: the notice's singular", async () => {
+    const { model } = fakeModel({ "notebook/out/ok.md": "ok\n" });
+    const h = await run(fixtureAgent(), model, { remote: seedRemote({ ...SEED, "notebook/old.md": "BROKEN\n" }), checks: [[stubCheck(), "--findings"]] });
+    expect(h.summary.notices).toEqual(["1 pre-existing finding from check-kb doesn't block this run (check-kb lists it)"]);
+  });
+
+  test("a new finding beside pre-existing ones fails the run, naming only the new", async () => {
+    const { model } = fakeModel({ "notebook/out/new.md": "BROKEN\n" });
+    const h = await run(fixtureAgent(), model, { remote: seedRemote(OLD), checks: [[stubCheck(), "--findings"]] });
+    expect(h.summary.status).toBe("failed");
+    expect(h.summary.error).toMatch(/check-kb --findings found 1 new finding \(2 more were there before this run\):\nnotebook\/out\/new\.md: broken link$/);
+    expect(h.summary.error).not.toContain("notebook/old.md");
+    expect(commits(h.remote)).toBe(1);
+  });
+
+  test("a new finding on a clean baseline fails the run", async () => {
+    const { model } = fakeModel({ "notebook/out/new.md": "BROKEN\n" });
+    const h = await run(fixtureAgent(), model, { checks: [[stubCheck(), "--findings"]] });
+    expect(h.summary.status).toBe("failed");
+    expect(h.summary.error).toMatch(/found 1 new finding:\nnotebook\/out\/new\.md: broken link$/);
+    expect(commits(h.remote)).toBe(1);
+  });
+
+  test("a check that can't run at the baseline (exit 2) fails the run before the model", async () => {
+    const { model, requests } = fakeModel({ "notebook/out/ok.md": "ok\n" });
+    const h = await run(fixtureAgent(), model, { checks: [[stubCheck(), "--no-such-flag"]] });
+    expect(h.summary.status).toBe("failed");
+    expect(h.summary.error).toMatch(/before the model \(exit 2\).*unrecognized arguments: --no-such-flag/s);
+    expect(h.summary.error).toMatch(/notebook-kit v3\.2\.0/);
+    expect(requests).toHaveLength(0);
+    expect(h.notified).toHaveLength(1);
+  });
+
+  test("a check that exits 1 without a finding on stdout fails before the model", async () => {
+    const { model, requests } = fakeModel({ "notebook/out/ok.md": "ok\n" });
+    const h = await run(fixtureAgent(), model, { checks: [["sh", "-c", "echo broken link >&2; exit 1"]] });
+    expect(h.summary.error).toMatch(/exit 1 without a finding on stdout.*broken link/s);
+    expect(requests).toHaveLength(0);
+  });
+
+  test("an index that fails at the baseline fails the run before the model", async () => {
+    const { model, requests } = fakeModel({ "notebook/out/ok.md": "ok\n" });
+    const h = await run(fixtureAgent(), model, { indexes: [["sh", "-c", "echo no index >&2; exit 3"]] });
+    expect(h.summary.error).toMatch(/before the model \(exit 3\).*no index/s);
+    expect(requests).toHaveLength(0);
+  });
+
+  test("the baseline's checks see the index, and the model then starts from the untouched clone", async () => {
+    // A problem that shows only in the generated index: present before the run, so it doesn't block it.
+    const index = ["sh", "-c", "echo 'BROKEN index' > notebook/index.md; mkdir -p .local; echo c > .local/cache"];
+    let untouched: boolean | undefined;
+    const model: ModelRunner = {
+      async run(request) {
+        untouched = sh(request.cwd, "git", "status", "--porcelain", "--ignored") === "";
+        writeFile(request.cwd, "notebook/out/ok.md", "ok\n");
+        return { ok: true, cost: 0.1, turns: 1 };
+      },
+    };
+    const h = await run(fixtureAgent(), model, { indexes: [index], checks: [[stubCheck(), "--findings"]] });
+    expect(untouched).toBe(true);
+    expect(h.summary.status).toBe("pushed");
+    expect(h.summary.notices).toEqual(["1 pre-existing finding from check-kb doesn't block this run (check-kb lists it)"]);
+    expect(remoteFile(h.remote, "notebook/index.md")).toBe("BROKEN index\n");
+  });
+
+  test("a replay takes its baseline again on the fresh clone: a finding another writer pushed meanwhile doesn't block it", async () => {
+    const remote = seedRemote(SEED);
+    const { model } = fakeModel({ "notebook/out/mine.md": "mine\n" }, {}, () => pushConcurrent(remote, { "notebook/theirs.md": "BROKEN\n" }));
+    const h = await run(fixtureAgent(), model, { remote, checks: [[stubCheck(), "--findings"]] });
+    expect(h.summary.status).toBe("pushed");
+    expect(remoteLog(remote)).toEqual(["meeting-synthesis: create 1 file", "concurrent", "seed"]);
+    expect(h.summary.notices).toEqual(["1 pre-existing finding from check-kb doesn't block this run (check-kb lists it)"]);
+  });
+
+  test("a replay still fails on the run's own new finding", async () => {
+    const remote = seedRemote({ ...SEED, "notebook/old.md": "BROKEN\n" });
+    const { model } = fakeModel({ "notebook/out/mine.md": "BROKEN\n" }, {}, () => pushConcurrent(remote, { "notebook/theirs.md": "BROKEN\n" }));
+    const h = await run(fixtureAgent(), model, { remote, checks: [[stubCheck(), "--findings"]] });
+    expect(h.summary.status).toBe("failed");
+    expect(h.summary.error).toMatch(/found 1 new finding \(1 more was there before this run\):\nnotebook\/out\/mine\.md: broken link$/);
+    expect(remoteFile(remote, "notebook/out/mine.md")).toBeNull();
   });
 });
 
@@ -495,10 +657,10 @@ describe("the remote moved", () => {
   test("gives up after three attempts", async () => {
     const remote = seedRemote(SEED);
     const racer = join(tempDir(), "racer.sh");
-    // A "check" that lets another writer push before every attempt's push.
+    // A "check" that lets another writer push before every attempt's push (not at the baseline, before the model).
     writeFileSync(
       racer,
-      `set -e; d=$(mktemp -d); git clone -q ${remote} $d/w; cd $d/w; echo $$ > race-$(date +%s%N).md; git add -A; ` +
+      `set -e; test -e notebook/out/mine.md || exit 0; d=$(mktemp -d); git clone -q ${remote} $d/w; cd $d/w; echo $$ > race-$(date +%s%N).md; git add -A; ` +
         `git -c user.name=r -c user.email=r@x.invalid -c commit.gpgsign=false commit -qm race; git push -q origin HEAD:main`,
     );
     const { model } = fakeModel({ "notebook/out/mine.md": "mine\n" });
@@ -539,14 +701,15 @@ describe("dry run and keep", () => {
 });
 
 describe("default checks", () => {
-  test("without a tools directory: the index and the checks from PATH", () => {
-    expect(defaultChecks()).toEqual([["nb-index"], ["check-kb"], ["check-tasks"]]);
-    expect(defaultChecks("")).toEqual(DEFAULT_CHECKS);
+  test("without a tools directory: the index and the checks (findings only) from PATH", () => {
+    expect(defaultChecks()).toEqual({ indexes: [["nb-index"]], checks: [["check-kb", "--findings"], ["check-tasks", "--findings"]] });
+    expect(defaultChecks("")).toEqual({ indexes: DEFAULT_INDEXES, checks: DEFAULT_CHECKS });
   });
 
   test("with a tools directory: the same programs from it", () => {
-    expect(defaultChecks("/opt/tools/bin")).toEqual([["/opt/tools/bin/nb-index"], ["/opt/tools/bin/check-kb"], ["/opt/tools/bin/check-tasks"]]);
-    expect(defaultChecks("/opt/tools/bin/")).toEqual([["/opt/tools/bin/nb-index"], ["/opt/tools/bin/check-kb"], ["/opt/tools/bin/check-tasks"]]);
+    const tools = { indexes: [["/opt/tools/bin/nb-index"]], checks: [["/opt/tools/bin/check-kb", "--findings"], ["/opt/tools/bin/check-tasks", "--findings"]] };
+    expect(defaultChecks("/opt/tools/bin")).toEqual(tools);
+    expect(defaultChecks("/opt/tools/bin/")).toEqual(tools);
   });
 });
 
@@ -566,7 +729,7 @@ describe("--here: in the checkout it runs in (a pot dispatch clone), committing 
     const h = await run(fixtureAgent(), model, { remote, here, checks: [["sh", "-c", `pwd >> ${marker}`]] });
     expect(h.summary).toEqual({ agent: AGENT, status: "committed", created: ["notebook/out/2026-11-06-sync.md"], cost: 0.25, output: null });
     expect(requests[0]!.cwd).toBe(here);
-    expect(readFileSync(marker, "utf8")).toBe(`${here}\n`);
+    expect(readFileSync(marker, "utf8")).toBe(`${here}\n${here}\n`);
     expect(log(here, "%an <%ae>|%s")[0]).toBe("Test Agents <agents@example.invalid>|meeting-synthesis: create 1 file");
     expect(readFileSync(join(here, DAILY), "utf8")).toBe("# 2026-11-06\n\n## Work\n- notebook/out/2026-11-06-sync.md\n");
     expect(sh(here, "git", "status", "--porcelain")).toBe("");
@@ -596,6 +759,29 @@ describe("--here: in the checkout it runs in (a pot dispatch clone), committing 
       expect(requests).toHaveLength(0);
       expect(readFileSync(join(here, path), "utf8")).toBe(content);
     }
+  });
+
+  test("the baseline leaves the checkout as it was, for the model and after a failed baseline", async () => {
+    const remote = seedRemote(SEED);
+    const index = ["sh", "-c", `echo x >> ${DAILY}; echo i > notebook/index.md; mkdir -p .local; echo c > .local/cache`];
+    const here = checkout(remote);
+    let untouched: boolean | undefined;
+    const model: ModelRunner = {
+      async run(request) {
+        untouched = sh(request.cwd, "git", "status", "--porcelain", "--ignored") === "";
+        writeFile(request.cwd, "notebook/out/ok.md", "ok\n");
+        return { ok: true, cost: 0.1, turns: 1 };
+      },
+    };
+    const ok = await run(fixtureAgent(), model, { remote, here, indexes: [index], checks: [[stubCheck(), "--findings"]] });
+    expect(ok.summary.status).toBe("committed");
+    expect(untouched).toBe(true);
+
+    const failed = checkout(remote);
+    const h = await run(fixtureAgent(), fakeModel({}).model, { remote, here: failed, indexes: [index], checks: [[stubCheck(), "--bogus"]] });
+    expect(h.summary.error).toMatch(/before the model \(exit 2\)/);
+    expect(sh(failed, "git", "status", "--porcelain", "--ignored")).toBe("");
+    expect(log(failed)).toHaveLength(1);
   });
 
   test("a write outside the scope fails and commits nothing", async () => {
