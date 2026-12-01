@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.15.1 - 2026-12-01
+
+A finding already on the branch no longer alerts the owner on every run. `meeting-kit.yaml` stays `version: 2`; the
+rendered Forgejo helper (`.forgejo/meeting-kit/agents.sh`) changes, the `windmill/` tree doesn't.
+
+### Changed
+
+- **The runner counts pre-existing findings; it no longer makes them a notice.** v0.15.0 added "2 pre-existing
+  findings from check-kb don't block this run" to every run's notices, and the agents run every few minutes, so one
+  lingering finding alerted each time. The summary now carries `preexisting`, each check's count by its program's
+  name, 0 included (`{"check-kb": 2, "check-tasks": 0}`). The job log still lists the findings every run.
+- **The Forgejo workflow alerts when a check's count rises.** `meeting-kit report --preexisting-state FILE` keeps
+  the counts it last saw in FILE and adds a notice to the run's `MeetingAgentNotice` only for a check first seen or
+  risen: "2 pre-existing findings from check-kb don't block the runs (check-kb lists them)", or "3 ... from check-kb
+  (2 before) ...". A fall, or a clear, updates FILE without an alert. FILE is written after the alert is sent or
+  tried, whole (temp file, then rename). The helper passes
+  `${XDG_STATE_HOME:-$HOME/.local/state}/meeting-kit/<owner>/<repo>/<workflow>/preexisting-findings`, beside the
+  workday date file, in a real run only: a dry run neither reads nor writes it. Without the flag, the report logs
+  the counts and alerts none of them.
+- **Windmill alerts none of them**: its flows keep no state across runs, and read only `notices`. The job log lists
+  the findings.
+
+### Upgrading
+
+1. `just upgrade meeting-kit@v0.15.1` (0.y: tuteur takes it only by name), then `just meeting-render`: it rewrites
+   `.forgejo/meeting-kit/agents.sh` (and the workflow's version marker); `windmill/` doesn't change. Until it is
+   re-rendered, `just meeting-check` reports the helper as drift, and the old helper's report alerts no
+   pre-existing findings at all (it passes no state file).
+2. Nothing to do on the runner: the state file is created by the first real run, which alerts each check that has
+   pre-existing findings once.
+3. Done when `just meeting-check` and `just check` pass.
+
 ## v0.15.0 - 2026-12-01
 
 A finding already on the branch no longer fails every agent run. The checks contract with notebook-kit changes:

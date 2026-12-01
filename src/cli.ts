@@ -25,7 +25,7 @@ export const USAGE = `usage: meeting-kit <command> [args]
   render [--root DIR] [--check]
                              write the repository's windmill/ tree and Forgejo workflow from meeting-kit.yaml
                              (--check: report drift)
-  report --workflow NAME --run ID --url URL [--alert-command CMD] RESULTS
+  report --workflow NAME --run ID --url URL [--alert-command CMD] [--preexisting-state FILE] RESULTS
                              the Forgejo workflow's end: review its runs, alert the owner, fail on a failure
   version                    print the kit's version`;
 

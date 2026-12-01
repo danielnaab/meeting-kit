@@ -20,7 +20,7 @@ stderr, say what failed, and give the command that fixes it or tries again.
 | `meeting-kit meetings [--json] [--date YYYY-MM-DD] [--root DIR]` | List the day's meetings, by the ID `run meeting-briefing --meeting` takes |
 | `meeting-kit capture [--root DIR] [FILE]` | File a transcript (FILE, or stdin) in the vault and print its path |
 | `meeting-kit render [--root DIR] [--check]` | Write (or check) the repository's `windmill/` tree and Forgejo workflow from `meeting-kit.yaml` |
-| `meeting-kit report --workflow NAME --run ID --url URL [--alert-command CMD] RESULTS` | The Forgejo workflow's end: review its runs, alert the owner, fail on a failure (below) |
+| `meeting-kit report --workflow NAME --run ID --url URL [--alert-command CMD] [--preexisting-state FILE] RESULTS` | The Forgejo workflow's end: review its runs, alert the owner, fail on a failure (below) |
 | `meeting-kit version` | The kit's version |
 
 ## `meeting-kit meetings`
@@ -143,7 +143,9 @@ unset): `MEETING_KIT_MEETING` for `--meeting`, `MEETING_KIT_WHY` for `--why`, `M
 `--mcp-config` (under pot, `/run/pot/mcp.json`). Without either, the
 runner writes claude's MCP config from `meeting-kit.yaml` `mcp`, the key header as a reference to `mcp.apiKey.env`.
 Without `--today`, today is the date in `meeting-kit.yaml` `timezone`. Logs go to stderr. The last stdout line is a JSON
-summary, `{agent, status, created, cost, output}`, plus `notices` and, for a failed run, `error`. `--dry-run`
+summary, `{agent, status, created, cost, output}`, plus `notices`, `preexisting` (each check that ran after
+finish, by its program's name: how many of its findings were already on the branch, 0 included, as
+`{"check-kb": 2, "check-tasks": 0}`; the findings themselves are in the log) and, for a failed run, `error`. `--dry-run`
 prints the prompt and the claude arguments, and calls no model.
 
 Each agent takes only its own arguments:
@@ -189,7 +191,7 @@ Under pot, the workflow's host steps run it between `pot review ID --fetch` and 
 ## `meeting-kit report`
 
 ```text
-meeting-kit report --workflow NAME --run ID --url URL [--alert-command CMD] RESULTS
+meeting-kit report --workflow NAME --run ID --url URL [--alert-command CMD] [--preexisting-state FILE] RESULTS
 ```
 
 The Forgejo workflow's last step ([forgejo.md](forgejo.md)): its helper collects what the runs returned into
@@ -200,6 +202,15 @@ from runs that succeeded). With `--alert-command`, notices go out as one `Meetin
 `MeetingAgentFailed` (with URL), each as `CMD -s warning -l workflow=NAME -l run=ID ALERTNAME SUMMARY DESCRIPTION`;
 without it, as `::warning::` and `::error::` lines. The command gets 60 seconds; one that takes longer is stopped
 and counts as not sent.
+
+Findings already on the branch (the summaries' `preexisting`) don't fail a run, and a lingering one would alert
+every run, so they are alerted only against the counts kept in `--preexisting-state FILE` (JSON, `{"check-kb":
+2}`): a check whose count is higher than the kept one (first seen, or risen) adds a notice to the
+`MeetingAgentNotice`, "2 pre-existing findings from check-kb don't block the runs (check-kb lists them)", with
+"(2 before)" after the check's name when it rose. A lower count, 0 included, only updates FILE. A check's count is
+that of the last run that reported it; a check no run reported keeps its kept count. FILE is written after the
+alert is sent or tried, whole (a temporary file renamed over it); one that can't be read counts as none, with a
+warning. Without `--preexisting-state` the counts are logged, never alerted.
 
 | Code | Meaning |
 |---|---|

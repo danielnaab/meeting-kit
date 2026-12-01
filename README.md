@@ -15,8 +15,8 @@ Meeting agents for a Markdown work-memory vault, and the Windmill flows or Forge
 Every agent runs headless (`claude -p --restricted`) in a fresh clone of the vault. The model may only create files
 inside the agent's write scope. Everything deterministic is code: the daily-note lines, the indexes, the checks, the
 commit, and the push. Nothing reaches the remote unless every change is in scope and the checks find nothing the
-branch didn't already have: a finding already there (a broken link committed from an editor) becomes a notice, not
-a failure.
+branch didn't already have: a finding already there (a broken link committed from an editor) is logged and
+counted, not a failure; the Forgejo workflow alerts when a check's count rises.
 
 The vault follows the [notebook-kit](https://github.com/danielnaab/notebook-kit) layout, and the
 runner calls its `nb-index`, `check-kb --findings`, and `check-tasks --findings` tools (notebook-kit v3.2.0 or later). The flows expect a self-hosted

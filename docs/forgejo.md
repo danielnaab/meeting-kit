@@ -82,6 +82,9 @@ decides whether to start the workday:
   workday-start writes it too (the schedule then leaves the day alone); a dry run neither reads nor writes it. To
   run the workday again the same day, dispatch it by hand, or delete that file on the runner. Each job logs the
   file's path (`workday date file: …`), which shows the runner's home.
+- **Pre-existing findings.** Beside the date file, `preexisting-findings` keeps the counts of findings already on
+  the branch, by check, as the last report saw them (below). A dry run neither reads nor writes it. Deleting it
+  makes the next real run alert each check that still has some.
 - **The job's time.** A tick that starts the workday (or tries to) does no synthesis; the next tick does. The gate
   (5 minutes at most), triage (15) and the briefings (25 each) then share the job's 240 minutes. Briefings start
   only while the job has used less than 200 minutes; each one left after that is not started, and the report names
@@ -99,6 +102,12 @@ that ends its options at `--` (a description may start with `-`, a list) and exi
 
 - **Notices** from runs that succeeded (a recording judged not a work meeting) become one `MeetingAgentNotice` per
   workflow run, every notice in its description.
+- **Findings already on the branch** (a broken link committed from an editor) don't fail a run, and each run logs
+  them. They are alerted only when a check's count rises above the one kept in `preexisting-findings` (first seen
+  included), in the same `MeetingAgentNotice`: "2 pre-existing findings from check-kb don't block the runs
+  (check-kb lists them)". A fall, or a clear, only updates the kept count, so the agents' runs, every few minutes,
+  don't alert about the same finding each time. Runs of the workflow never overlap (its concurrency group), and the
+  report replaces the file whole.
 - **Failures** become one `MeetingAgentFailed` per workflow run, naming each failed step or run, with the run's URL
   (`<server>/<repository>/actions/runs/<run number>`), and the job fails. Forgejo itself alerts no one about a
   failed job. A job that fails or is cancelled before the report (the checkout, the tools build, a manual run

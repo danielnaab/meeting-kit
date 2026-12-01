@@ -18,7 +18,9 @@
 # its first dispatch, so a workday that failed is not retried that day. workday-start is the calendar gate (`pot
 # dispatch --recipe meetings`), triage given the gate's day, then one briefing per meeting triage chose. Every step
 # carries on after a failure. At the end, `meeting-kit report` reviews what the runs returned, alerts the owner
-# (notices, failures), and fails the job once, naming every failure.
+# (notices, failures), and fails the job once, naming every failure. Findings already on the branch (each run's
+# `preexisting` counts) are alerted only when a check's count rises: the report keeps the counts it last saw in a
+# second state file, which a dry run neither reads nor writes.
 #
 # Its environment is the workflow's: EVENT, REF, INPUT_AGENT, INPUT_MEETING, INPUT_DRY_RUN, DEPLOY_KEY, KNOWN_HOSTS,
 # TZ, RUNNER_TEMP, HOME (XDG_STATE_HOME), and MK_* (rendered from meeting-kit.yaml, or the run's). MK_NOW (epoch
@@ -45,6 +47,7 @@ now() { if [ -n "${MK_NOW:-}" ]; then date -d "@$MK_NOW" "$@"; else date "$@"; f
 case "${MK_REPOSITORY:-}" in */*/* | */ | /* | *..* | '') echo "::error::MK_REPOSITORY is not owner/repo: '${MK_REPOSITORY:-}'" >&2; exit 1 ;; esac
 state="${XDG_STATE_HOME:-$HOME/.local/state}/meeting-kit/$MK_REPOSITORY/$MK_WORKFLOW"
 started="$state/workday-started"
+preexisting="$state/preexisting-findings"
 today="$(now +%F)"
 echo "workday date file: $started"
 
@@ -248,6 +251,12 @@ jq -s . "$work/parts.jsonl" >"$results"
 # --- the end: review, alert, and the job's status --------------------------------------------------------------------
 args=(report --workflow "$MK_WORKFLOW" --run "$MK_RUN" --url "$MK_RUN_URL")
 [ -z "$MK_ALERT_COMMAND" ] || args+=(--alert-command "$MK_ALERT_COMMAND")
+# The counts of findings already on the branch that the last report saw: a notice only when one rises. Runs of this
+# workflow never overlap (its concurrency group), and the report replaces the file whole.
+if [ "$dry" = false ]; then
+  echo "pre-existing findings' counts: $preexisting"
+  args+=(--preexisting-state "$preexisting")
+fi
 status=0
 "$tools/bin/meeting-kit" "${args[@]}" "$results" || status=$?
 # 0 or 1: the report has told the owner, and the workflow's failure step need not.

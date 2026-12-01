@@ -156,6 +156,7 @@ describe("a successful run", () => {
       created: ["notebook/out/2026-11-06-sync.md"],
       cost: 0.25,
       output: null,
+      preexisting: { sh: 0 },
     });
     expect(remoteFile(h.remote, "notebook/out/2026-11-06-sync.md")).toBe("# Sync\n");
     expect(remoteFile(h.remote, DAILY)).toBe("# 2026-11-06\n\n## Work\n- notebook/out/2026-11-06-sync.md\n");
@@ -209,7 +210,7 @@ describe("a successful run", () => {
       },
     });
     const h = await run(agent, model, { mcpConfigPath, input: [{ id: "e1" }] });
-    expect(h.summary).toEqual({ agent: AGENT, status: "no-changes", created: [], cost: 0.1, output: { brief: ["e1"] } });
+    expect(h.summary).toEqual({ agent: AGENT, status: "no-changes", created: [], cost: 0.1, output: { brief: ["e1"] }, preexisting: { true: 0 } });
     expect(finishOutput).toEqual({ brief: ["e1"] });
     expect(mcpSeen).toEqual({ mcpServers: { calendar: { url: "c" } } });
     expect(existsSync(mcpPath)).toBe(false);
@@ -526,29 +527,34 @@ describe("findings the branch already had (the baseline, taken before the model)
     expect(r("--findings", "--bogus").exitCode).toBe(2);
   });
 
-  test("a clean baseline and a clean finish: pushed, no notice", async () => {
+  test("a clean baseline and a clean finish: pushed, no notice, each check's count 0", async () => {
     const { model } = fakeModel({ "notebook/out/ok.md": "ok\n" });
     const h = await run(fixtureAgent(), model, { checks: [[stubCheck(), "--findings"]] });
     expect(h.summary.status).toBe("pushed");
     expect(h.summary.notices).toBeUndefined();
+    expect(h.summary.preexisting).toEqual({ "check-kb": 0 });
   });
 
-  test("only findings the branch had: the run pushes, and a notice says how many, not which", async () => {
+  test("only findings the branch had: the run pushes, and the summary counts them by check, with no notice", async () => {
     const { model } = fakeModel({ "notebook/out/ok.md": "ok\n" });
     const agent = fixtureAgent({ finish: () => ({ notices: ["Not synthesized: x"] }) });
     const h = await run(agent, model, { remote: seedRemote(OLD), checks: [["true"], [stubCheck(), "--findings"]] });
     expect(h.summary.status).toBe("pushed");
     expect(remoteFile(h.remote, "notebook/out/ok.md")).toBe("ok\n");
-    expect(h.summary.notices).toEqual(["Not synthesized: x", "2 pre-existing findings from check-kb don't block this run (check-kb lists them)"]);
+    // Counts, never the findings (they name the repository's files); `meeting-kit report` decides what to alert.
+    expect(h.summary.notices).toEqual(["Not synthesized: x"]);
+    expect(h.summary.preexisting).toEqual({ true: 0, "check-kb": 2 });
     expect(h.notified).toHaveLength(0);
-    // The log, not the notice, names them.
+    // The log, not the summary, names them.
     expect(h.logs.join("\n")).toContain("notebook/old.md: broken link");
   });
 
-  test("one pre-existing finding: the notice's singular", async () => {
+  test("one pre-existing finding: counted, and logged every run", async () => {
     const { model } = fakeModel({ "notebook/out/ok.md": "ok\n" });
     const h = await run(fixtureAgent(), model, { remote: seedRemote({ ...SEED, "notebook/old.md": "BROKEN\n" }), checks: [[stubCheck(), "--findings"]] });
-    expect(h.summary.notices).toEqual(["1 pre-existing finding from check-kb doesn't block this run (check-kb lists it)"]);
+    expect(h.summary.notices).toBeUndefined();
+    expect(h.summary.preexisting).toEqual({ "check-kb": 1 });
+    expect(h.logs.join("\n")).toMatch(/check-kb --findings: 1 pre-existing finding, none new:\nnotebook\/old\.md: broken link/);
   });
 
   test("a new finding beside pre-existing ones fails the run, naming only the new", async () => {
@@ -606,7 +612,7 @@ describe("findings the branch already had (the baseline, taken before the model)
     const h = await run(fixtureAgent(), model, { indexes: [index], checks: [[stubCheck(), "--findings"]] });
     expect(untouched).toBe(true);
     expect(h.summary.status).toBe("pushed");
-    expect(h.summary.notices).toEqual(["1 pre-existing finding from check-kb doesn't block this run (check-kb lists it)"]);
+    expect(h.summary.preexisting).toEqual({ "check-kb": 1 });
     expect(remoteFile(h.remote, "notebook/index.md")).toBe("BROKEN index\n");
   });
 
@@ -616,7 +622,7 @@ describe("findings the branch already had (the baseline, taken before the model)
     const h = await run(fixtureAgent(), model, { remote, checks: [[stubCheck(), "--findings"]] });
     expect(h.summary.status).toBe("pushed");
     expect(remoteLog(remote)).toEqual(["meeting-synthesis: create 1 file", "concurrent", "seed"]);
-    expect(h.summary.notices).toEqual(["1 pre-existing finding from check-kb doesn't block this run (check-kb lists it)"]);
+    expect(h.summary.preexisting).toEqual({ "check-kb": 1 });
   });
 
   test("a replay still fails on the run's own new finding", async () => {
@@ -727,7 +733,7 @@ describe("--here: in the checkout it runs in (a pot dispatch clone), committing 
     const marker = join(tempDir(), "checks.log");
     const { model, requests } = fakeModel({ "notebook/out/2026-11-06-sync.md": "# Sync\n" });
     const h = await run(fixtureAgent(), model, { remote, here, checks: [["sh", "-c", `pwd >> ${marker}`]] });
-    expect(h.summary).toEqual({ agent: AGENT, status: "committed", created: ["notebook/out/2026-11-06-sync.md"], cost: 0.25, output: null });
+    expect(h.summary).toEqual({ agent: AGENT, status: "committed", created: ["notebook/out/2026-11-06-sync.md"], cost: 0.25, output: null, preexisting: { sh: 0 } });
     expect(requests[0]!.cwd).toBe(here);
     expect(readFileSync(marker, "utf8")).toBe(`${here}\n${here}\n`);
     expect(log(here, "%an <%ae>|%s")[0]).toBe("Test Agents <agents@example.invalid>|meeting-synthesis: create 1 file");
