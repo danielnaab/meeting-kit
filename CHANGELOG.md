@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.16.0 - 2026-12-07
 
 The rendered Forgejo helper (`.forgejo/meeting-kit/agents.sh`) changes; `meeting-kit.yaml` stays `version: 2`.
 
