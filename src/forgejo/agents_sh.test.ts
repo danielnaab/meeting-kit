@@ -39,6 +39,8 @@ interface Dispatch {
   out?: unknown[];
   rc?: number;
   commits?: number;
+  /** The run's record's clone, instead of one with `commits`. */
+  clone?: Record<string, number>;
   noRun?: boolean;
 }
 
@@ -69,12 +71,12 @@ case "$1" in
     id="$(printf 'a%03x' "$n")"
     jq -nc --arg recipe "$recipe" --arg id "$id" --arg main "$(cat "$S/main")" --arg stdin "$(cat)" \\
       '{recipe: $recipe, id: $id, main: $main, stdin: $stdin, env: ($ENV | with_entries(select(.key | test("^MEETING_KIT_|^DEPLOY_KEY$|^KNOWN_HOSTS$"))))}' >> "$S/dispatches.jsonl"
-    jq -r '.commits // 0' <<<"$entry" > "$S/commits-$id"
+    jq -c '{clone: (.clone // {commits: (.commits // 0), scionCommits: 0})}' <<<"$entry" > "$S/record-$id"
     if [ "$(jq -r '.noRun // false' <<<"$entry")" = true ]; then echo "pot: no recipe $recipe" >&2; exit 2; fi
     echo "pot: run $id · clone of main" >&2
     jq -c '(.out // [])[] | if type == "string" then . else tojson end' <<<"$entry" | jq -r .
     exit "$(jq -r '.rc // 0' <<<"$entry")" ;;
-  runs) printf '{"clone": {"commits": %s, "scionCommits": 0}}\\n' "$(cat "$S/commits-$2")" ;;
+  runs) cat "$S/record-$2" ;;
   review) echo "review $2 $3" >> "$S/log" ;;
 esac`);
   stub(join(stubs, "git"), `
@@ -187,6 +189,23 @@ describe("one agent", () => {
     expect(log()).not.toContain("merge a001");
     expect(reported()).toBe(true);
   });
+
+  // pot's runs/1 says scionCommits, runs/2 submoduleCommits: a run with only those has commits under either name.
+  for (const field of ["scionCommits", "submoduleCommits"]) {
+    test(`only submodule commits (${field}): fetched, not discarded as empty`, async () => {
+      scenario({ "meeting-synthesis": [{ out: [summary("meeting-synthesis")], clone: { commits: 0, [field]: 1 } }] });
+      const r = await run(synthesisTick);
+      expect(r.code, r.log).toBe(0);
+      expect(log()).toContain("review a001 --fetch");
+    });
+
+    test(`a failed run with only submodule commits (${field}) is kept for review`, async () => {
+      scenario({ "meeting-synthesis": [{ rc: 1, clone: { commits: 0, [field]: 1 } }] });
+      const r = await run(synthesisTick);
+      expect(log()).not.toContain("review a001 --discard");
+      expect(r.log).toContain("pot run a001 made 1 commit(s); kept for review");
+    });
+  }
 
   test("commits outside the write scope are not landed", async () => {
     scenario({ "meeting-synthesis": [{ out: [summary("meeting-synthesis")], commits: 2 }] });
