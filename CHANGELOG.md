@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+The rendered Forgejo helper (`.forgejo/meeting-kit/agents.sh`) changes; `meeting-kit.yaml` stays `version: 2`.
+
+### Changed
+
+- **The Forgejo helper reads pot's runs/2 as well as runs/1.** The pot release after 0.9 renames a record's
+  `clone.scionCommits` to `submoduleCommits`. The old helper would count a run with only submodule commits as empty,
+  and discard it.
+
+### Upgrading
+
+Upgrade and render before the runner's pot prints runs/2.
+
 ## v0.15.1 - 2026-12-01
 
 A finding already on the branch no longer alerts the owner on every run. `meeting-kit.yaml` stays `version: 2`; the

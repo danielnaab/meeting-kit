@@ -117,10 +117,16 @@ failed() {
   result="$(jq -nc --arg step "$1" --arg message "$2" '{error: {message: $message, step_id: $step}}')"
 }
 
+# commits_of ID: how many commits a pot run made, its submodules' included (runs/2's submoduleCommits, runs/1's
+# scionCommits).
+commits_of() {
+  pot runs "$1" --json | jq -r '(.clone.commits // 0) + (.clone.submoduleCommits // .clone.scionCommits // 0)'
+}
+
 # land ID AGENT: the run's commits on main, pushed (not in a dry run). Sets why on failure.
 land() {
   local id="$1" agent="$2" commits before
-  commits="$(pot runs "$id" --json | jq -r '(.clone.commits // 0) + (.clone.scionCommits // 0)')" ||
+  commits="$(commits_of "$id")" ||
     { why="pot runs $id failed"; return 1; }
   if [ "$commits" = 0 ]; then discard "$id"; return 0; fi
   pot review "$id" --fetch >&2 || { why="pot review $id --fetch failed"; return 1; }
@@ -149,7 +155,7 @@ discard() { pot review "$1" --discard >&2 || echo "::warning::pot review $1 --di
 # discard_empty ID: drop a failed run's clone when it made no commits (one with commits is kept for review).
 discard_empty() {
   local commits
-  commits="$(pot runs "$1" --json | jq -r '(.clone.commits // 0) + (.clone.scionCommits // 0)')" || return 0
+  commits="$(commits_of "$1")" || return 0
   if [ "$commits" = 0 ]; then discard "$1"; else echo "pot run $1 made $commits commit(s); kept for review" >&2; fi
 }
 
